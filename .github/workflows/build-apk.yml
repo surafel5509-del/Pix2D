@@ -122,7 +122,10 @@ jobs:
       - name: Run app flow tests
         run: |
           chmod +x ./gradlew
-          ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
+          set +e
+          ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace 2>&1 | tee /tmp/tests.log
+          status=${PIPESTATUS[0]}
+          exit $status
 
       # Turn JUnit failures into check annotations: they are readable from the
       # API even when the job log is not, which makes CI failures diagnosable.
@@ -142,6 +145,13 @@ jobs:
                       print(f"::error title={case.get('classname')}.{case.get('name')}::{summary}")
           print(f"{failed} failing test(s)")
           PY
+
+          # When the test task failed before producing results (a compile or
+          # configuration error) the log is the only evidence: surface its tail.
+          if ! ls app/build/test-results/testDebugUnitTest/*.xml >/dev/null 2>&1; then
+            tail -c 4000 /tmp/tests.log | tr '\n' ' ' | sed 's/%/%25/g; s/\r/%0D/g' > /tmp/tail.txt
+            echo "::error title=App flow tests failed to run::$(cut -c1-1000 /tmp/tail.txt)"
+          fi
 
       - name: Upload test report
         if: always()
