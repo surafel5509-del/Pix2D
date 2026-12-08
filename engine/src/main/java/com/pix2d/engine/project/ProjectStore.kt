@@ -88,8 +88,9 @@ object ProjectStore {
 
             val sceneFile = "${Templates.sceneFileName(kind)}"
             val relative = "Scenes/$sceneFile"
-            if (!writeScene(root, relative, built)) {
-                return Result(false, relative, 0, "Could not write $relative (storage full or not writable)")
+            val writeError = writeScene(root, relative, built)
+            if (writeError != null) {
+                return Result(false, relative, 0, "Could not write $relative: $writeError")
             }
 
             // 3) Settings point at the file that was actually written.
@@ -134,12 +135,51 @@ object ProjectStore {
             .getOrElse { Result(false, relative, 0, "Scene $relative is corrupt: ${it.message}") }
     }
 
-    /** Writes [scene] as pretty JSON; returns false when the file cannot be written. */
-    fun writeScene(root: File, relative: String, scene: Scene): Boolean = runCatching {
-        val file = File(root, relative)
-        file.parentFile?.let { FileUtils.ensureDirectory(it) }
-        FileUtils.writeText(file, scene.toJson().toString(2))
-    }.getOrDefault(false)
+    /**
+     * Writes [scene] as pretty JSON. Returns null on success, or the reason it failed.
+     *
+     * The write is staged (temp file in the same directory, size-checked, then
+     * renamed over the target) and read back afterwards. A plain `writeText` that
+     * silently produces nothing is possible on Android — a scene that "saves" but
+     * leaves no file is exactly what made a freshly created project unopenable — so
+     * success is defined as "the bytes are there and parse", not "no exception".
+     */
+    fun writeScene(root: File, relative: String, scene: Scene): String? {
+        return try {
+            val file = File(root, relative)
+            val parent = file.parentFile ?: return "no parent directory for $relative"
+            if (!FileUtils.ensureDirectory(parent)) return "could not create ${parent.absolutePath}"
+
+            val json = try {
+                scene.toJson().toString(2)
+            } catch (t: Throwable) {
+                // Android's org.json rejects non-finite numbers; say so plainly.
+                return "scene could not be serialized (${t.javaClass.simpleName}: ${t.message})"
+            }
+            if (json.isBlank()) return "scene serialized to an empty document"
+
+            val bytes = json.toByteArray(Charsets.UTF_8)
+            val staged = File(parent, ".${file.name}.tmp")
+            staged.writeBytes(bytes)
+            if (staged.length() != bytes.size.toLong()) {
+                staged.delete()
+                return "short write (${staged.length()} of ${bytes.size} bytes)"
+            }
+            // Rename over the target so a crash mid-save cannot leave half a scene.
+            file.delete()
+            if (!staged.renameTo(file)) {
+                staged.delete()
+                return "could not move the staged scene into place at ${file.absolutePath}"
+            }
+            if (!file.isFile || file.length() == 0L) return "scene file vanished after writing"
+            val reloaded = runCatching { Scene.fromJson(JSONObject(file.readText())) }.getOrNull()
+            if (reloaded == null) return "scene file written but could not be read back"
+            null
+        } catch (t: Throwable) {
+            Logger.e("writeScene $relative failed", t)
+            "${t.javaClass.simpleName}: ${t.message ?: "no message"}"
+        }
+    }
 
     /**
      * A minimal but usable scene: camera plus a lit background. Used when the

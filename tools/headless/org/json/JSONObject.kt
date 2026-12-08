@@ -16,12 +16,28 @@ class JSONObject private constructor(private val map: LinkedHashMap<String, Any?
     fun put(key: String, value: Boolean): JSONObject { map[key] = value; return this }
     fun put(key: String, value: Int): JSONObject { map[key] = value; return this }
     fun put(key: String, value: Long): JSONObject { map[key] = value; return this }
-    fun put(key: String, value: Double): JSONObject { map[key] = value; return this }
-    fun put(key: String, value: Float): JSONObject { map[key] = value.toDouble(); return this }
+    fun put(key: String, value: Double): JSONObject {
+        // Android's org.json rejects NaN and infinities here. The bench stub used to
+        // accept them, which hid a real device failure where a scene silently failed
+        // to save because one float was not finite.
+        checkFinite(key, value)
+        map[key] = value
+        return this
+    }
+    fun put(key: String, value: Float): JSONObject = put(key, value.toDouble())
     fun put(key: String, value: String?): JSONObject { map[key] = value; return this }
     fun put(key: String, value: JSONObject?): JSONObject { map[key] = value; return this }
     fun put(key: String, value: JSONArray?): JSONObject { map[key] = value; return this }
-    fun put(key: String, value: Any?): JSONObject { map[key] = value; return this }
+    fun put(key: String, value: Any?): JSONObject {
+        if (value is Double) checkFinite(key, value)
+        if (value is Float) checkFinite(key, value.toDouble())
+        map[key] = value
+        return this
+    }
+
+    private fun checkFinite(key: String, value: Double) {
+        if (!value.isFinite()) throw org.json.JSONException("Forbidden numeric value: $value (key \"$key\")")
+    }
     fun putOpt(key: String?, value: Any?): JSONObject {
         if (key != null && value != null) map[key] = value
         return this

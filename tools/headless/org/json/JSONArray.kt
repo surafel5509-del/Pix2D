@@ -13,8 +13,11 @@ class JSONArray : Iterable<Any?> {
     fun put(value: Boolean): JSONArray { list.add(value); return this }
     fun put(value: Int): JSONArray { list.add(value); return this }
     fun put(value: Long): JSONArray { list.add(value); return this }
-    fun put(value: Double): JSONArray { list.add(value); return this }
-    fun put(value: Float): JSONArray { list.add(value.toDouble()); return this }
+    fun put(value: Double): JSONArray {
+        if (!value.isFinite()) throw JSONException("Forbidden numeric value: $value")
+        list.add(value); return this
+    }
+    fun put(value: Float): JSONArray = put(value.toDouble())
     fun put(value: String?): JSONArray { list.add(value); return this }
     fun put(value: JSONObject?): JSONArray { list.add(value); return this }
     fun put(value: JSONArray?): JSONArray { list.add(value); return this }

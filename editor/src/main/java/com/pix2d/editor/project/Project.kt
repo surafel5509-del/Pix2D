@@ -409,11 +409,17 @@ class Project(
     fun validateStartScene(): com.pix2d.engine.project.ProjectStore.Result =
         com.pix2d.engine.project.ProjectStore.validate(root, settings.startScene)
 
+    /** Saves through the verified writer, so "saved" always means "on disk". */
     fun saveScene(relativePath: String, scene: com.pix2d.engine.scene.Scene): Boolean {
-        val file = File(root, relativePath)
-        val success = FileUtils.writeText(file, scene.toJson().toString(2))
-        if (success) scene.isDirty = false
-        return success
+        val error = com.pix2d.engine.project.ProjectStore.writeScene(root, relativePath, scene)
+        if (error != null) {
+            lastError = "Save failed for $relativePath: $error"
+            Logger.e(lastError!!)
+            return false
+        }
+        lastError = null
+        scene.isDirty = false
+        return true
     }
 
     fun loadScene(relativePath: String): com.pix2d.engine.scene.Scene? {
