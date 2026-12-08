@@ -163,6 +163,18 @@ trips (including a double round trip for stability), prefab subtree serializatio
 instantiation, clip sampling and tween completion, health/damage/invulnerability,
 script holders and timers, and mid-frame spawn/destroy safety.
 
+A second gate checks the Android build configuration that the headless compile cannot see:
+
+```bash
+python3 tools/check_build_config.py
+```
+
+It verifies that every file referenced by the build scripts exists (proguard rules,
+manifests, wrapper), that all resource references resolve across modules, that every
+activity/service named in the manifest has a Kotlin source, that module dependencies point
+at real Gradle modules, and that sources sit in the right source set with matching
+packages. Verified to fail on deliberately broken input.
+
 The harness found and fixed three real defects: entities could reach `update` without a
 `Transform`, `Scene.fromJson` added a duplicate Transform and populated ids past its own
 early-`continue`, and several engine loops iterated live entity lists that components were
