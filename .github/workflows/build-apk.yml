@@ -124,12 +124,33 @@ jobs:
           chmod +x ./gradlew
           ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
 
+      # Turn JUnit failures into check annotations: they are readable from the
+      # API even when the job log is not, which makes CI failures diagnosable.
+      - name: Surface test failures
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          failed = 0
+          for path in glob.glob("app/build/test-results/testDebugUnitTest/*.xml"):
+              for case in ET.parse(path).getroot().iter("testcase"):
+                  for problem in list(case.findall("failure")) + list(case.findall("error")):
+                      failed += 1
+                      text = (problem.text or problem.get("message") or "failed").strip()
+                      lines = [line for line in text.splitlines() if line.strip()]
+                      summary = " | ".join(lines[:6])[:900]
+                      print(f"::error title={case.get('classname')}.{case.get('name')}::{summary}")
+          print(f"{failed} failing test(s)")
+          PY
+
       - name: Upload test report
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: app-test-report
-          path: app/build/reports/tests/testDebugUnitTest
+          path: |
+            app/build/reports/tests/testDebugUnitTest
+            app/build/test-results/testDebugUnitTest
           if-no-files-found: warn
 
   # ---------------------------------------------------------------------
