@@ -311,7 +311,10 @@ class Project(
                 // like a crash to the user, so treat it as one and say why.
                 val check = project.validateStartScene()
                 if (!check.ok) {
-                    project.lastError = check.warning ?: "Starter scene is not readable"
+                    // Keep both causes: the write error explains *why* the scene is
+                    // missing, so losing it makes the failure undiagnosable.
+                    project.lastError = listOfNotNull(project.lastError, check.warning)
+                        .joinToString(" | ")
                 }
                 project
             } catch (e: Throwable) {
