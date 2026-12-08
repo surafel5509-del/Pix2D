@@ -56,6 +56,7 @@ fun main() {
     testScenesAndTemplates()
     testMutationSafety()
     testTemplates()
+    testFrameResilience()
 
     println("\n" + "=".repeat(64))
     println("PASSED $passed   FAILED $failed")
@@ -737,4 +738,107 @@ private fun testScenesAndTemplates() {
     check("starter level creates entities", starter.world.entities.size > 3, "${starter.world.entities.size}")
     check("starter level has camera", starter.getMainCamera() != null)
     check("starter level round trips", Scene.fromJson(starter.toJson()).world.entities.size == starter.world.entities.size)
+}
+
+// ------------------------------------------------------- frame resilience
+
+/** A script that throws, to prove one bad behaviour cannot kill the frame. */
+private class ThrowingScript : com.pix2d.engine.scripting.GameScript() {
+    var calls = 0
+    override fun onUpdate(deltaTime: Float) {
+        calls++
+        throw IllegalStateException("script blew up")
+    }
+}
+
+/**
+ * Runs one frame the way the GL thread does: the scene is simulated inside the
+ * engine's failure boundary, so a throwing script is caught by real code rather
+ * than by a try/catch written for the test.
+ */
+private fun simulateFrame(
+    boundary: com.pix2d.engine.utils.FrameBoundary,
+    scene: Scene
+): Boolean {
+    var completed = false
+    val ok = boundary.run("Update") {
+        scene.world.update(0f)
+        for (entity in scene.world.entities.toList()) {
+            for (component in entity.getAllComponents()) {
+                if (component is Holder && component.enabled) {
+                    if (!component.hasStarted) { component.script.onStart(); component.hasStarted = true }
+                    component.script.onUpdate(0f)
+                }
+            }
+        }
+        completed = true
+    }
+    // A frame that threw must not have reached its last step.
+    require(ok == completed) { "frame boundary reported $ok but completed=$completed" }
+    return ok
+}
+
+private fun sceneWithThrowingScript(name: String): Scene {
+    val scene = Scene("Resilience")
+    scene.createCamera("Cam")
+    val bad = scene.world.createEntity(name)
+    val holder = bad.addComponent<Holder>()
+    holder.script = ThrowingScript()
+    holder.hasStarted = false
+    return scene
+}
+
+private fun testFrameResilience() {
+    group("Frame resilience: a failing frame is reported, never fatal")
+
+    // 1. A throwing script is caught; the loop keeps running and every failed
+    //    frame is counted.
+    val scene = sceneWithThrowingScript("Bad")
+    var reported = 0
+    val logged = mutableListOf<String>()
+    val boundary = com.pix2d.engine.utils.FrameBoundary { message, _ -> logged.add(message) }
+    boundary.onFailure = { reported++ }
+
+    var crashed: Throwable? = null
+    try {
+        repeat(5) { simulateFrame(boundary, scene) }
+    } catch (t: Throwable) {
+        crashed = t
+    }
+    check("frame boundary never rethrows a script failure", crashed == null, crashed?.toString() ?: "")
+    check("every failed frame is counted", boundary.totalFailures == 5, "failures=${boundary.totalFailures}")
+    check("failure message names the cause", boundary.lastFailure?.contains("script blew up") == true,
+        boundary.lastFailure ?: "null")
+    check("failure message names the step", boundary.lastFailure?.contains("Update") == true,
+        boundary.lastFailure ?: "null")
+    check("full stack traces are capped", logged.size == com.pix2d.engine.utils.FrameBoundary.MAX_FULL_LOGS,
+        "logged=${logged.size}")
+    check("host is notified about the first failures", reported == com.pix2d.engine.utils.FrameBoundary.MAX_FULL_LOGS,
+        "reported=$reported")
+    check("loop is not declared broken yet", !boundary.isBroken)
+
+    // 2. A healthy frame clears the streak, but the history is kept.
+    val holder = scene.world.entities.first { it.name == "Bad" }.getComponent<Holder>()
+    holder!!.script = com.pix2d.engine.scripting.PlaceholderScript()
+    check("a healthy frame succeeds again", simulateFrame(boundary, scene))
+    check("success resets the consecutive counter", boundary.consecutiveFailures == 0)
+    // A success does not erase the failures that came before it.
+    check("total failures survive for diagnostics", boundary.totalFailures == 5, "total=${boundary.totalFailures}")
+
+    // 3. A permanently broken scene is detected, and logging stays bounded even
+    //    after 200 bad frames (~3 extra log lines, not 200).
+    val brokenScene = sceneWithThrowingScript("Bad2")
+    val brokenLogged = mutableListOf<String>()
+    val broken = com.pix2d.engine.utils.FrameBoundary { message, _ -> brokenLogged.add(message) }
+    repeat(200) { simulateFrame(broken, brokenScene) }
+    check("broken loop is detected", broken.isBroken)
+    val logCap = com.pix2d.engine.utils.FrameBoundary.MAX_FULL_LOGS + 1
+    check("broken loop backs off logging", brokenLogged.size <= logCap, "logged=${brokenLogged.size}")
+    check("broken loop keeps counting without throwing", broken.totalFailures == 200)
+    check("backoff flag is set", broken.isBackingOff)
+
+    // 4. reset() returns the boundary to a clean state (used when a scene reloads).
+    broken.reset()
+    check("reset clears counters", broken.totalFailures == 0 && broken.consecutiveFailures == 0)
+    check("reset clears the last failure", broken.lastFailure == null && !broken.isBroken && !broken.isBackingOff)
 }

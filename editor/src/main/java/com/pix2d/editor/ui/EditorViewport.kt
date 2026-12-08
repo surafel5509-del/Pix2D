@@ -85,8 +85,7 @@ class EditorViewport(context: Context, private val engine: Engine) : GLSurfaceVi
                 engine.onSurfaceChanged(width, height)
             }
             override fun onDrawFrame(gl: GL10?) {
-                engine.update()
-                engine.render()
+                engine.frame()
             }
         })
         post { requestRender() }

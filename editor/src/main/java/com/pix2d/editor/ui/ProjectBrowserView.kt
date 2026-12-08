@@ -169,9 +169,10 @@ class ProjectBrowserView(context: Context) : LinearLayout(context) {
                 when (which) {
                     0 -> Project.open(file)?.let { onProjectOpened?.invoke(it) }
                     1 -> {
-                        val copyName = "${Project.sanitize(file.name)}_copy"
-                        val proj = Project.create(context, copyName, Project.Template.EMPTY_2D)
-                        if (proj != null) refresh()
+                        val copy = Project.duplicate(context, file.name, file)
+                        if (copy != null) Theme.toast(context, "Duplicated to ${copy.name}")
+                        else Theme.toast(context, "Could not duplicate the project")
+                        refresh()
                     }
                     2 -> {
                         android.app.AlertDialog.Builder(context)
@@ -246,7 +247,15 @@ class ProjectBrowserView(context: Context) : LinearLayout(context) {
             .setPositiveButton("Create") { _, _ ->
                 val name = nameField.text.toString().trim().ifBlank { "New Game" }
                 val proj = Project.create(context, name, selectedTemplate)
-                if (proj != null) onProjectCreated?.invoke(proj)
+                if (proj == null) {
+                    Theme.toast(context, "Could not create the project. Check free storage.")
+                } else {
+                    proj.lastError?.let { reason ->
+                        // The project exists and opens; tell the user what degraded.
+                        Theme.toast(context, "Project created, but: $reason")
+                    }
+                    onProjectCreated?.invoke(proj)
+                }
                 refresh()
             }
             .setNegativeButton("Cancel", null)

@@ -78,13 +78,61 @@ class EditorActivity : AppCompatActivity() {
         engine.isEditorMode = true
 
         val projectPath = intent.getStringExtra(EditorHost.EXTRA_PROJECT_PATH)
-        val opened = if (projectPath != null) Project.open(File(projectPath)) else null
+        val opened = if (projectPath != null) {
+            runCatching { Project.open(File(projectPath)) }
+                .onFailure { Log.e(TAG, "Could not open $projectPath", it) }
+                .getOrNull()
+        } else null
+
         if (opened != null) {
-            project = opened
-            openProject(project, intent.getStringExtra(EditorHost.EXTRA_SCENE_PATH))
+            // Opening the Maker is the step right after "create project": if it
+            // fails, show what happened and fall back to the project browser
+            // rather than letting the exception kill the app.
+            val failure = runCatching {
+                project = opened
+                openProject(project, intent.getStringExtra(EditorHost.EXTRA_SCENE_PATH))
+            }.exceptionOrNull()
+            if (failure != null) {
+                Log.e(TAG, "Opening project failed", failure)
+                showStartupFailure(opened, failure)
+            }
         } else {
             showProjectBrowser()
         }
+    }
+
+    /** Non-fatal startup error screen: the project browser stays reachable. */
+    private fun showStartupFailure(proj: Project, failure: Throwable) {
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Theme.BACKGROUND)
+            setPadding(Theme.dp(this@EditorActivity, 20f), Theme.dp(this@EditorActivity, 20f),
+                Theme.dp(this@EditorActivity, 20f), Theme.dp(this@EditorActivity, 20f))
+        }
+        column.addView(TextView(this).apply {
+            text = "Could not open ${proj.name}"
+            setTextColor(Theme.TEXT)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18f)
+        })
+        column.addView(TextView(this).apply {
+            text = "${failure.javaClass.simpleName}: ${failure.message ?: "no message"}\n\n" +
+                "The project folder is intact. You can retry, or pick another project."
+            setTextColor(Theme.TEXT_DIM)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(0, Theme.dp(this@EditorActivity, 10f), 0, Theme.dp(this@EditorActivity, 16f))
+        })
+        column.addView(Theme.actionButton(this, "Retry", true, Theme.ACCENT) {
+            val retry = runCatching { openProject(proj, null) }.exceptionOrNull()
+            if (retry != null) {
+                com.pix2d.editor.core.CrashGuard.record(this, "Editor retry", retry)
+                Toast.makeText(this, "Still failing: ${retry.message}", Toast.LENGTH_LONG).show()
+            }
+        }, LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+            Theme.dp(this@EditorActivity, 42f)))
+        column.addView(Theme.actionButton(this, "Project browser") { showProjectBrowser() },
+            LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                Theme.dp(this@EditorActivity, 42f)).apply { topMargin = Theme.dp(this@EditorActivity, 8f) })
+        setContentView(column)
     }
 
     private fun setupWindow() {
@@ -781,7 +829,13 @@ class EditorActivity : AppCompatActivity() {
 
     private fun startPlayMode() {
         val scene = currentScene ?: return
-        engine.play()
+        val failure = runCatching { engine.play() }.exceptionOrNull()
+        if (failure != null) {
+            // A scene that cannot enter play mode must not take the editor down.
+            com.pix2d.editor.core.CrashGuard.record(this, "Play mode", failure)
+            layout.statusBar.setError("Could not start play mode: ${failure.message}")
+            return
+        }
         isPlaying = true
         layout.toolbar.setPlaying(true)
         layout.viewport.isPlayingView = true
@@ -805,7 +859,9 @@ class EditorActivity : AppCompatActivity() {
 
     private fun stopPlayMode() {
         if (!isPlaying) return
-        engine.stop()
+        runCatching { engine.stop() }.onFailure {
+            com.pix2d.editor.core.CrashGuard.record(this, "Stop play mode", it)
+        }
         isPlaying = false
         layout.toolbar.setPlaying(false)
         layout.viewport.isPlayingView = false
@@ -1152,8 +1208,12 @@ class EditorActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        if (this::layout.isInitialized) layout.viewport.onPause()
-        if (currentScene?.isDirty == true) saveCurrentScene()
+        runCatching { if (this::layout.isInitialized) layout.viewport.onPause() }
+        if (currentScene?.isDirty == true) {
+            runCatching { saveCurrentScene() }.onFailure {
+                com.pix2d.editor.core.CrashGuard.record(this, "Autosave", it)
+            }
+        }
         super.onPause()
     }
 

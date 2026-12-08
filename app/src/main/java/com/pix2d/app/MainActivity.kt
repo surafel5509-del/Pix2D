@@ -34,6 +34,12 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Theme.BACKGROUND
         window.navigationBarColor = Theme.BACKGROUND
+        // A folder left half-written by an interrupted creation would otherwise
+        // appear as a project that cannot be opened.
+        runCatching { Project.cleanupBrokenProjects(this) }
+            .getOrNull()?.takeIf { it.isNotEmpty() }?.let {
+                com.pix2d.engine.utils.Logger.w("Removed ${it.size} incomplete project folder(s): $it")
+            }
         showDashboard()
     }
 
@@ -63,6 +69,39 @@ class MainActivity : AppCompatActivity() {
         else projects.forEach { content.addView(buildProjectRow(it)) }
 
         content.addView(buildFooter())
+        if (com.pix2d.editor.core.CrashGuard.lastCrash != null) content.addView(buildErrorBanner())
+    }
+
+    /** Shown after a recovered failure so the error does not disappear silently. */
+    private fun buildErrorBanner(): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(Theme.dp(this@MainActivity, 14f), Theme.dp(this@MainActivity, 10f),
+                Theme.dp(this@MainActivity, 14f), Theme.dp(this@MainActivity, 10f))
+            background = Theme.rounded(Theme.SURFACE, Theme.WARNING, 10f, 1f, this@MainActivity)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                setMargins(Theme.dp(this@MainActivity, 16f), Theme.dp(this@MainActivity, 12f),
+                    Theme.dp(this@MainActivity, 16f), 0)
+            }
+            isClickable = true
+            setOnClickListener {
+                showError("Last recorded error", com.pix2d.editor.core.CrashGuard.lastCrash)
+            }
+        }
+        row.addView(TextView(this).apply {
+            text = "⚠"
+            setTextColor(Theme.WARNING)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setPadding(0, 0, Theme.dp(this@MainActivity, 10f), 0)
+        })
+        row.addView(TextView(this).apply {
+            text = "Pix2D recovered from an error — tap for details"
+            setTextColor(Theme.TEXT)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+        })
+        return row
     }
 
     private fun buildHeader(): View {
@@ -111,12 +150,7 @@ class MainActivity : AppCompatActivity() {
 
         val newProject = actionCard(
             "＋", "New Project", "Create a game from a template or blank scene", Theme.ACCENT
-        ) {
-            val name = "MyGame_" + FileUtils.timestamp().takeLast(5)
-            val project = Project.create(this, name, Project.Template.PLATFORMER)
-            if (project != null) openEditor(project)
-            else Theme.toast(this, "Could not create project")
-        }
+        ) { showNewProjectSheet() }
         column.addView(newProject)
 
         val openMaker = actionCard(
@@ -135,6 +169,114 @@ class MainActivity : AppCompatActivity() {
         ) { showFeatures() }
         column.addView(browse)
         return column
+    }
+
+    /**
+     * New-project sheet: name plus the three engine templates. Double-tapping the
+     * card used to jump straight into a default project; picking a template is
+     * one tap and makes the result predictable.
+     */
+    private fun showNewProjectSheet() {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(Theme.dp(this@MainActivity, 16f), Theme.dp(this@MainActivity, 10f),
+                Theme.dp(this@MainActivity, 16f), Theme.dp(this@MainActivity, 6f))
+        }
+        val nameField = android.widget.EditText(this).apply {
+            hint = "My Game"
+            setHintTextColor(Theme.TEXT_FAINT)
+            setTextColor(Theme.TEXT)
+            background = Theme.rounded(Theme.SURFACE_ALT, Theme.BORDER, 8f, 1f, this@MainActivity)
+            setPadding(Theme.dp(this@MainActivity, 10f), Theme.dp(this@MainActivity, 8f),
+                Theme.dp(this@MainActivity, 10f), Theme.dp(this@MainActivity, 8f))
+        }
+        container.addView(nameField, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = Theme.dp(this@MainActivity, 10f)
+        })
+
+        var template = Project.Template.PLATFORMER
+        val chips = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val rows = mutableListOf<LinearLayout>()
+        for (candidate in Project.Template.values()) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(Theme.dp(this@MainActivity, 12f), Theme.dp(this@MainActivity, 10f),
+                    Theme.dp(this@MainActivity, 12f), Theme.dp(this@MainActivity, 10f))
+                isClickable = true
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = Theme.dp(this@MainActivity, 6f) }
+            }
+            val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            texts.addView(TextView(this).apply {
+                text = candidate.label
+                setTextColor(Theme.TEXT)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            })
+            texts.addView(TextView(this).apply {
+                text = candidate.description
+                setTextColor(Theme.TEXT_DIM)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            })
+            row.addView(texts)
+            row.setOnClickListener { selected ->
+                template = candidate
+                rows.forEachIndexed { index, view ->
+                    val chosen = Project.Template.values()[index] == candidate
+                    view.background = Theme.rounded(
+                        if (chosen) Theme.ACCENT_DIM else Theme.SURFACE,
+                        if (chosen) Theme.ACCENT else Theme.BORDER, 9f, 1f, this@MainActivity)
+                }
+                selected.isSelected = true
+            }
+            rows.add(row)
+            chips.addView(row)
+        }
+        rows[0].background = Theme.rounded(Theme.ACCENT_DIM, Theme.ACCENT, 9f, 1f, this@MainActivity)
+        for (index in 1 until rows.size) {
+            rows[index].background = Theme.rounded(Theme.SURFACE, Theme.BORDER, 9f, 1f, this@MainActivity)
+        }
+        container.addView(chips)
+        val scroll = ScrollView(this).apply { addView(container) }
+
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("New Project")
+            .setView(scroll)
+            .setPositiveButton("Create") { _, _ ->
+                val name = nameField.text.toString().trim()
+                    .ifBlank { "MyGame_" + FileUtils.timestamp().takeLast(5) }
+                createAndOpen(name, template)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun createAndOpen(name: String, template: Project.Template) {
+        val project = Project.create(this, name, template)
+        if (project == null) {
+            showError("Could not create the project", Project.lastCreationError)
+            return
+        }
+        val degraded = project.lastError
+        if (degraded != null) {
+            // The project is usable but something was missing; say what.
+            Theme.toast(this, degraded)
+        }
+        openEditor(project)
+    }
+
+    private fun showError(title: String, detail: String?) {
+        val log = com.pix2d.editor.core.CrashGuard.readLog(this)
+        val message = buildString {
+            append(detail ?: "Unknown cause")
+            if (log != null) append("\n\nLast recorded error:\n").append(log.takeLast(1200))
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(message)
+            .setPositiveButton("OK", null)
+            .show()
     }
 
     private fun actionCard(glyph: String, title: String, subtitle: String, accent: Int, onClick: () -> Unit): View {
@@ -293,6 +435,9 @@ class MainActivity : AppCompatActivity() {
                 val latest = Project.listProjects(this).firstOrNull()
                 if (latest != null) Project.open(latest)?.let { openEditor(it) }
                 else Theme.toast(this, "Create a project first")
+            }
+            .setNeutralButton("Error log") { _, _ ->
+                showError("Error log", com.pix2d.editor.core.CrashGuard.lastCrash)
             }
             .setNegativeButton("Close", null)
             .show()

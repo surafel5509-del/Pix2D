@@ -39,6 +39,7 @@ import com.pix2d.engine.scene.Scene
 import com.pix2d.engine.scene.SceneManager
 import com.pix2d.engine.scripting.GameScript
 import com.pix2d.engine.scripting.ScriptHolder
+import com.pix2d.engine.utils.FrameBoundary
 import com.pix2d.engine.utils.Logger
 import com.pix2d.engine.utils.PerformanceMonitor
 import java.util.concurrent.CopyOnWriteArrayList
@@ -397,6 +398,66 @@ class Engine private constructor(val context: Context) {
 
     fun getFps(): Float = currentFps
     val currentCamera: Camera get() = camera
+
+    /**
+     * One complete frame: update, then draw. Called from the GL render thread.
+     *
+     * A frame must never take the whole app down: a scene that misbehaves (a user
+     * script throwing, a broken component, a GL call rejected by the driver) is
+     * reported through [onError] and through the crash log, the frame is skipped,
+     * and the next frame is attempted normally. See [FrameBoundary] for the
+     * details and the rate limiting.
+     */
+    fun frame() {
+        val ok = frameBoundary.run(if (isPlaying) "Update" else "Render") {
+            update()
+            updateCount++
+            render()
+        }
+        if (!ok) {
+            // Re-arm timing so the next frame does not inherit a huge delta.
+            Time.settle()
+            fixedAccumulator = 0f
+            pendingActions.clear()
+            reportToCrashLog(frameBoundary.lastFailure)
+        }
+    }
+
+    /** Failure accounting for the game loop. Hosts can read it to show an error. */
+    val frameBoundary = FrameBoundary { message, error -> Logger.e(message, error) }.apply {
+        onFailure = { message ->
+            lastError = message
+            onError?.invoke(message)
+        }
+    }
+
+    /** Frames rendered since startup, including frames that were recovered from. */
+    var updateCount: Long = 0L
+        private set
+
+    /** Failures seen back to back without a good frame in between. */
+    val consecutiveFrameErrors: Int get() = frameBoundary.consecutiveFailures
+
+    /** Total frames that failed since the last [resetErrorCounters]. */
+    val frameErrorCount: Int get() = frameBoundary.totalFailures
+
+    fun resetErrorCounters() {
+        frameBoundary.reset()
+        lastError = null
+    }
+
+    /** Records a failure to `files/logs/pix2d.log` so users can report it. */
+    private fun reportToCrashLog(message: String?) {
+        if (message == null) return
+        runCatching {
+            val dir = java.io.File(context.filesDir, "logs").apply { mkdirs() }
+            val file = java.io.File(dir, "pix2d.log")
+            if (file.exists() && file.length() > 512 * 1024) file.delete()
+            val stamp = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
+                .format(java.util.Date())
+            file.appendText("$stamp  $message\n")
+        }
+    }
 
     // ============================================================= RENDER
 

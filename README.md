@@ -164,7 +164,7 @@ KOTLIN_LIBS=/path/to/kotlin/lib JAVA=java ./tools/headless/run.sh
 ```
 
 It compiles the device-independent engine layers (`math`, `ecs`, `physics`, `scene`,
-`animation`, `scripting`) against small JVM stubs and runs **188 behaviour checks**:
+`animation`, `scripting`) against small JVM stubs and runs **204 behaviour checks**:
 vector/rect math, easing curves and RNG ranges, component lifecycle and hierarchy,
 gravity + resting contacts + triggers + raycasts + overlap queries, full scene JSON round
 trips (including a double round trip for stability), prefab subtree serialization and
@@ -187,6 +187,21 @@ The harness found and fixed three real defects: entities could reach `update` wi
 `Transform`, `Scene.fromJson` added a duplicate Transform and populated ids past its own
 early-`continue`, and several engine loops iterated live entity lists that components were
 allowed to mutate (now snapshotted, with new regression tests).
+
+### Failures never kill the app
+
+A game engine runs user-authored content — scripts, scenes, imported art — so a single bad
+frame must not be able to end the process and lose the open scene. This is enforced in three
+layers, all covered by the bench:
+
+| Layer | Where | Behaviour |
+|---|---|---|
+| Frame boundary | `engine/utils/FrameBoundary.kt` | A throwing script or component abandons the frame, is counted, and the next frame runs normally. The first 3 failures keep full stack traces, then logging backs off; after 30 consecutive failures the loop is flagged `isBroken` |
+| Screen guard | `editor/core/CrashGuard.kt` | Installed from `Pix2DApp`; writes `files/logs/pix2d.log`, shows the error, and returns to the dashboard instead of exiting. Gives up only on 6 failures in a minute |
+| Project safety | `editor/project/Project.kt` | Template creation is best-effort: a missing asset or failing template falls back to a minimal scene, records `lastError`, and never leaves a project without a scene. Half-written project folders are cleaned up on launch |
+
+The dashboard shows a tappable "recovered from an error" banner (and an **Error log** entry in
+the feature sheet) so a failure is visible instead of silent.
 
 ## 7. Starter content
 
@@ -241,7 +256,7 @@ Pipeline (three jobs, all on current action versions — `setup-android@v4` inst
 
 | Job | Runs on | What it does |
 |---|---|---|
-| **Verify engine** | every push, PR, manual run | Installs the pinned Kotlin compiler (matching the version AGP builds with, asserted), runs the 188-check headless bench, then `tools/check_build_config.py` |
+| **Verify engine** | every push, PR, manual run | Installs the pinned Kotlin compiler (matching the version AGP builds with, asserted), runs the 204-check headless bench, then `tools/check_build_config.py` |
 | **Assemble debug APK** | after *Verify* | JDK 17 + Android SDK 34, `./gradlew :app:assembleDebug`, validates the APK with `aapt2` (package id, launcher activity), uploads `Pix2D-debug-apk` |
 | **Assemble release APK** | pushes of `v*` tags only | `:app:assembleRelease` → `Pix2D-release-apk` |
 

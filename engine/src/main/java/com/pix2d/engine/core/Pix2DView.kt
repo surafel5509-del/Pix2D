@@ -107,8 +107,9 @@ class Pix2DView @JvmOverloads constructor(
             engine.onSurfaceChanged(width, height)
         }
         override fun onDrawFrame(gl: GL10?) {
-            engine.update()
-            engine.render()
+            // frame() traps per-frame failures; a broken scene shows an error
+            // instead of taking the app down mid-session.
+            engine.frame()
             onFrame()
         }
     }
