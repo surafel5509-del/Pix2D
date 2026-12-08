@@ -193,6 +193,43 @@ def check_gradle_files() -> None:
             fail(f"missing {entry}")
 
 
+def check_build_dependencies() -> None:
+    """
+    Catch dependency mistakes that only surface at dex/packaging time:
+
+      * a library pulling in a Maven artifact that duplicates an Android
+        framework class (org.json, org.apache.http, ...) fails with
+        "Duplicate class ... found in modules" during minify/dex
+      * referencing a proguard/consumer rule file that is not committed
+    """
+    framework_duplicates = {
+        "org.json:json": "org.json is part of the Android framework; the Maven copy "
+                         "duplicates framework classes at dex time",
+        "org.apache.httpcomponents": "org.apache.http ships with Android; a Maven copy "
+                                     "causes duplicate-class errors",
+        "commons-logging": "commons-logging clashes with Android's implementation",
+    }
+    for module in MODULES:
+        script = module_dir(module) / "build.gradle.kts"
+        if not script.is_file():
+            continue
+        text = read(script)
+        for artifact, why in framework_duplicates.items():
+            if artifact in text:
+                fail(f"{module}/build.gradle.kts depends on {artifact}: {why}")
+
+        # Every rule file mentioned must exist next to the module script.
+        for rule in re.findall(r'consumerProguardFiles\(([^)]*)\)', text):
+            for name in re.findall(r'"([^"]+)"', rule):
+                if not (module_dir(module) / name).is_file():
+                    fail(f"{module}/build.gradle.kts references {name}, which does not exist")
+        for name in re.findall(r'^(?!.*getDefaultProguardFile)["\']([\w.-]+\.pro)$', text, re.MULTILINE):
+            if not (module_dir(module) / name).is_file():
+                fail(f"{module}/build.gradle.kts references {name}, which does not exist")
+
+    ok("no framework-duplicating dependencies or missing rule files")
+
+
 def check_manifests(resources: dict[str, set[str]]) -> None:
     for module in MODULES:
         manifest = module_dir(module) / "src" / "main" / "AndroidManifest.xml"
@@ -334,16 +371,75 @@ def check_manifest_permissions() -> None:
         fail(f"app manifest requests GLES {uses_gl.group(1)}, engine needs 0x00030000")
 
 
+# --------------------------------------------------------------------------
+# CI workflow
+# --------------------------------------------------------------------------
+
+WORKFLOW = Path(".github") / "workflows" / "build-apk.yml"
+
+
+def check_ci_workflow() -> None:
+    """
+    The APK is produced by CI, so the workflow is part of the build. These
+    checks catch the mistakes that leave a run stuck or silently produce no
+    artifact: a missing workflow, a bench compiler that drifts away from the
+    Kotlin version AGP uses, or a build that never uploads an APK.
+    """
+    workflow = ROOT / WORKFLOW
+    if not workflow.is_file():
+        fail(f"{WORKFLOW} is missing; nothing builds the APK")
+        return
+    text = read(workflow)
+
+    if "assembleDebug" not in text:
+        fail(f"{WORKFLOW} never runs :app:assembleDebug")
+    if not re.search(r"uses:\s*actions/upload-artifact@v\d+", text):
+        fail(f"{WORKFLOW} never uploads the APK artifact")
+    if "if-no-files-found: error" not in text:
+        fail(f"{WORKFLOW} would pass silently if the APK step produced nothing")
+    for trigger in ("push:", "workflow_dispatch:"):
+        if trigger not in text:
+            fail(f"{WORKFLOW} has no {trigger.rstrip(':')} trigger")
+
+    # The bench must type-check at the same Kotlin language level the APK is
+    # compiled with, otherwise CI can pass while the real build fails.
+    bench = re.search(r'KOTLIN_COMPILER_VERSION:\s*"([^"]+)"', text)
+    gradle = read(ROOT / "build.gradle.kts") if (ROOT / "build.gradle.kts").is_file() else ""
+    agp_kotlin = re.search(r'org\.jetbrains\.kotlin\.android"\)\s*version\s*"([^"]+)"', gradle)
+    if not bench:
+        fail(f"{WORKFLOW} does not pin KOTLIN_COMPILER_VERSION")
+    elif agp_kotlin and bench.group(1) != agp_kotlin.group(1):
+        fail(f"{WORKFLOW} bench compiler {bench.group(1)} != Gradle Kotlin {agp_kotlin.group(1)}")
+    else:
+        ok(f"CI bench compiler matches Gradle Kotlin {bench.group(1)}")
+
+    # Every job the build needs must exist, and the artifact name is what the
+    # README tells users to download.
+    for job in ("verify:", "build:"):
+        if not re.search(rf"^  {job}", text, re.MULTILINE):
+            fail(f"{WORKFLOW} is missing the {job.rstrip(':')} job")
+    if "name: Pix2D-debug-apk" not in text:
+        fail(f"{WORKFLOW} does not publish the documented artifact name Pix2D-debug-apk")
+    if "tools/headless/run.sh" not in text:
+        fail(f"{WORKFLOW} does not run the engine bench before building")
+    if "tools/check_build_config.py" not in text:
+        fail(f"{WORKFLOW} does not run the build-config check before building")
+
+    ok(f"CI workflow builds, verifies and publishes the APK")
+
+
 def main() -> int:
     resources = collect_resources(MODULES)
     if not resources:
         fail("no Android resources found")
 
     check_gradle_files()
+    check_build_dependencies()
     check_manifests(resources)
     check_references(resources)
     check_source_layout()
     check_manifest_permissions()
+    check_ci_workflow()
 
     print(f"Pix2D build-config check — {len(notes)} passed, {len(problems)} problem(s)")
     for note in notes:

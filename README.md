@@ -38,6 +38,9 @@ Requirements: Android SDK 34, JDK 17, a device/emulator with **OpenGL ES 3.0** (
 `gradlew` is committed, so no local Gradle install is required — only the Android SDK (`ANDROID_HOME` or
 `local.properties` with `sdk.dir=…`).
 
+No Android SDK locally? Every push is built on GitHub Actions and the APK is downloadable
+from there — see [§9 CI: prebuilt APK](#9-ci-prebuilt-apk).
+
 ---
 
 ## 2. Using the Maker
@@ -156,7 +159,7 @@ KOTLIN_LIBS=/path/to/kotlin/lib JAVA=java ./tools/headless/run.sh
 ```
 
 It compiles the device-independent engine layers (`math`, `ecs`, `physics`, `scene`,
-`animation`, `scripting`) against small JVM stubs and runs **140 behaviour checks**:
+`animation`, `scripting`) against small JVM stubs and runs **188 behaviour checks**:
 vector/rect math, easing curves and RNG ranges, component lifecycle and hierarchy,
 gravity + resting contacts + triggers + raycasts + overlap queries, full scene JSON round
 trips (including a double round trip for stability), prefab subtree serialization and
@@ -205,9 +208,43 @@ of these into the open project.
   (all 20+ components), project browser, console, status bar, gizmos, undo.
 - Dashboard with project list, creation templates, engine feature sheet and player launcher.
 - Two templates that generate real, playable scenes (Platformer, Top Down).
-- Gradle wrapper, gitignore and this documentation.
+- Gradle wrapper, gitignore, a GitHub Actions pipeline that produces a downloadable APK, and
+  this documentation.
 
 ### Roadmap hooks already in place
 - `Light2D.castsShadows`, `Canvas` render/scale modes and `RectTransform` anchors for UI.
 - `SpriteEffects` material hooks for custom shaders.
 - `ScriptRegistry` for user script classes; `PrefabInstance` for nested prefab tracking.
+
+## 9. CI: prebuilt APK
+
+`.github/workflows/build-apk.yml` builds the app on GitHub's runners, so no local Android
+SDK is needed to get a working APK.
+
+| Step | Where |
+|---|---|
+| Pick a run | **Actions → Build APK → latest green run** |
+| Download the APK | **Artifacts → `Pix2D-debug-apk`** (a `.zip` containing `Pix2D-<version>-debug.apk`) |
+| Install | Enable *install unknown apps* for your file manager/browser, open the APK |
+
+The debug APK is signed with the standard Android debug keystore, so it installs on any
+device (minSdk 26, OpenGL ES 3.0) — no Gradle, JDK or SDK on your side. Each run also
+writes the file name, size and SHA-256 to its job summary.
+
+Pipeline (three jobs):
+
+| Job | Runs on | What it does |
+|---|---|---|
+| **Verify engine** | every push, PR, manual run | Installs the pinned Kotlin compiler (matching the version AGP builds with, asserted), runs the 188-check headless bench, then `tools/check_build_config.py` |
+| **Assemble debug APK** | after *Verify* | JDK 17 + Android SDK 34, `./gradlew :app:assembleDebug`, validates the APK with `aapt2` (package id, launcher activity), uploads `Pix2D-debug-apk` |
+| **Assemble release APK** | pushes of `v*` tags only | `:app:assembleRelease` → `Pix2D-release-apk` |
+
+Pushing a tag (`git tag v1.0.0 && git push origin v1.0.0`) additionally creates a GitHub
+Release with the debug APK attached. Any run can be started by hand with
+**Run workflow** (`workflow_dispatch`), and re-running a build needs no repository changes.
+
+The fast `Verify engine` job exists so a broken engine fails in ~2 minutes instead of after a
+multi-minute Gradle build, and the Kotlin-version assertion means CI can never green-light a
+bench that was compiled for a different language level than the app.
+
+---

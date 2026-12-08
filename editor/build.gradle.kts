@@ -8,6 +8,7 @@ android {
     defaultConfig {
         minSdk = 26
         targetSdk = 34
+        consumerProguardFiles("consumer-rules.pro")
     }
     buildTypes {
         release {

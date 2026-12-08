@@ -248,36 +248,42 @@ class PhysicsWorld(private val world: World) {
     }
 
     private fun resolve(a: ColliderEntry, b: ColliderEntry, overlap: Overlap, bodyA: RigidBody2D?, bodyB: RigidBody2D?) {
-        val bodyAActive = bodyA?.isDynamic == true
-        val bodyBActive = bodyB?.isDynamic == true
-        if (!bodyAActive && !bodyBActive) return
-        val totalMass = (if (bodyAActive) bodyA.mass else 0f) + (if (bodyBActive) bodyB.mass else 0f)
+        // Bind the active bodies to local non-null values: Kotlin does not smart
+        // cast through a stored Boolean, and this keeps the solver identical
+        // across compiler versions.
+        val activeA = bodyA?.takeIf { it.isDynamic }
+        val activeB = bodyB?.takeIf { it.isDynamic }
+        if (activeA == null && activeB == null) return
+
+        val totalMass = (activeA?.mass ?: 0f) + (activeB?.mass ?: 0f)
         if (totalMass <= 0f) return
-        val ratioA = if (bodyAActive) (bodyB?.mass ?: totalMass) / totalMass else 0f
-        val ratioB = if (bodyBActive) (bodyA?.mass ?: totalMass) / totalMass else 0f
-        // Guard against infinity when the other body is static
-        val ra = if (bodyBActive) ratioA else 1f
-        val rb = if (bodyAActive) ratioB else 1f
+        val ratioA = if (activeA != null) (activeB?.mass ?: totalMass) / totalMass else 0f
+        val ratioB = if (activeB != null) (activeA?.mass ?: totalMass) / totalMass else 0f
+        // When the other body is static the moving body absorbs the whole push.
+        val ra = if (activeB != null) ratioA else 1f
+        val rb = if (activeA != null) ratioB else 1f
 
         val moveA = overlap.normal * (overlap.penetration * ra)
         val moveB = overlap.normal * (-overlap.penetration * rb)
-        if (bodyAActive) a.transform.position = a.transform.position + moveA
-        if (bodyBActive) b.transform.position = b.transform.position + moveB
+        if (activeA != null) a.transform.position = a.transform.position + moveA
+        if (activeB != null) b.transform.position = b.transform.position + moveB
 
-        // Kill velocity along the collision normal
-        if (bodyAActive) {
-            val vn = bodyA.velocity.dot(overlap.normal)
+        // Kill velocity along the collision normal (with restitution).
+        if (activeA != null) {
+            val vn = activeA.velocity.dot(overlap.normal)
             if (vn < 0f) {
-                val bounce = bodyA.bounciness.coerceIn(0f, 1f)
-                bodyA.velocity -= overlap.normal * (vn * (1f + bounce))
+                val bounce = activeA.bounciness.coerceIn(0f, 1f)
+                activeA.velocity -= overlap.normal * (vn * (1f + bounce))
             }
-            if (kotlin.math.abs(overlap.normal.x) > 0.5f) bodyA.velocity.x *= 1f - bodyA.friction.coerceIn(0f, 1f) * 0.1f
+            if (kotlin.math.abs(overlap.normal.x) > 0.5f) {
+                activeA.velocity.x *= 1f - activeA.friction.coerceIn(0f, 1f) * 0.1f
+            }
         }
-        if (bodyBActive) {
-            val vn = bodyB.velocity.dot(overlap.normal)
+        if (activeB != null) {
+            val vn = activeB.velocity.dot(overlap.normal)
             if (vn > 0f) {
-                val bounce = bodyB.bounciness.coerceIn(0f, 1f)
-                bodyB.velocity -= overlap.normal * (vn * (1f + bounce))
+                val bounce = activeB.bounciness.coerceIn(0f, 1f)
+                activeB.velocity -= overlap.normal * (vn * (1f + bounce))
             }
         }
     }
