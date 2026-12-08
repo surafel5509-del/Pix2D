@@ -215,8 +215,11 @@ def check_build_dependencies() -> None:
             continue
         text = read(script)
         for artifact, why in framework_duplicates.items():
-            if artifact in text:
-                fail(f"{module}/build.gradle.kts depends on {artifact}: {why}")
+            # compileOnly is safe: nothing is packaged, the framework provides the
+            # class at runtime. Only a packaged (implementation/api) copy duplicates.
+            for line in text.splitlines():
+                if artifact in line and "compileOnly" not in line and not line.strip().startswith("//"):
+                    fail(f"{module}/build.gradle.kts depends on {artifact}: {why}")
 
         # Every rule file mentioned must exist next to the module script.
         for rule in re.findall(r'consumerProguardFiles\(([^)]*)\)', text):
@@ -359,6 +362,35 @@ def check_source_layout() -> None:
             fail(f"stray Kotlin file outside src/main/java: {stray.relative_to(ROOT)}")
 
 
+def check_bench_coverage() -> None:
+    """
+    The headless bench is the only place engine behaviour actually runs in CI, so
+    the sources it compiles must cover the project code path that "New Project"
+    depends on. A file silently dropped from the bench list would leave that
+    untested again.
+    """
+    script = ROOT / "tools" / "headless" / "run.sh"
+    if not script.is_file():
+        fail("tools/headless/run.sh is missing")
+        return
+    text = read(script)
+    required = [
+        "com/pix2d/engine/project/ProjectStore.kt",
+        "com/pix2d/engine/project/ProjectSettings.kt",
+        "com/pix2d/engine/utils/Utils.kt",
+    ]
+    # Only relative-path exclusions can drop a file from the compiled set.
+    excluded = set(re.findall(r"!\s*-path\s+'\*/([^']+)'", text)) | \
+               set(re.findall(r"!\s*-name\s+'([^']+)'", text))
+    for path in required:
+        name = Path(path).name
+        if name in excluded:
+            fail(f"tools/headless/run.sh excludes {name}; the project code path would be untested")
+    if "bench/Bench.kt" not in text:
+        fail("tools/headless/run.sh does not compile the bench")
+    ok("headless bench covers the project creation path")
+
+
 def check_manifest_permissions() -> None:
     manifest = ROOT / "app" / "src" / "main" / "AndroidManifest.xml"
     if not manifest.is_file():
@@ -439,6 +471,7 @@ def main() -> int:
     check_references(resources)
     check_source_layout()
     check_manifest_permissions()
+    check_bench_coverage()
     check_ci_workflow()
 
     print(f"Pix2D build-config check — {len(notes)} passed, {len(problems)} problem(s)")

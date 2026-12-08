@@ -164,7 +164,7 @@ KOTLIN_LIBS=/path/to/kotlin/lib JAVA=java ./tools/headless/run.sh
 ```
 
 It compiles the device-independent engine layers (`math`, `ecs`, `physics`, `scene`,
-`animation`, `scripting`) against small JVM stubs and runs **204 behaviour checks**:
+`animation`, `scripting`, plus the project store that "New Project" uses) against small JVM stubs and runs **236 behaviour checks**:
 vector/rect math, easing curves and RNG ranges, component lifecycle and hierarchy,
 gravity + resting contacts + triggers + raycasts + overlap queries, full scene JSON round
 trips (including a double round trip for stability), prefab subtree serialization and
@@ -198,7 +198,13 @@ layers, all covered by the bench:
 |---|---|---|
 | Frame boundary | `engine/utils/FrameBoundary.kt` | A throwing script or component abandons the frame, is counted, and the next frame runs normally. The first 3 failures keep full stack traces, then logging backs off; after 30 consecutive failures the loop is flagged `isBroken` |
 | Screen guard | `editor/core/CrashGuard.kt` | Installed from `Pix2DApp`; writes `files/logs/pix2d.log`, shows the error, and returns to the dashboard instead of exiting. Gives up only on 6 failures in a minute |
-| Project safety | `editor/project/Project.kt` | Template creation is best-effort: a missing asset or failing template falls back to a minimal scene, records `lastError`, and never leaves a project without a scene. Half-written project folders are cleaned up on launch |
+| Project safety | `engine/project/ProjectStore.kt` | Template creation is best-effort: a missing asset or failing template falls back to a minimal scene, records `lastError`, and never leaves a project without a scene. What is written is then read back and validated, and half-written project folders are cleaned up on launch |
+
+The project store is deliberately free of Android APIs, so the bench creates real
+projects in a temp directory and asserts the round trip: settings parse, the start scene
+loads with a camera and a player, a missing or corrupt scene is reported instead of opening
+blank, creation with every starter asset missing still yields an openable project, junk
+folders are removed, duplication copies content, and an unwritable target fails cleanly.
 
 The dashboard shows a tappable "recovered from an error" banner (and an **Error log** entry in
 the feature sheet) so a failure is visible instead of silent.
@@ -256,7 +262,7 @@ Pipeline (three jobs, all on current action versions — `setup-android@v4` inst
 
 | Job | Runs on | What it does |
 |---|---|---|
-| **Verify engine** | every push, PR, manual run | Installs the pinned Kotlin compiler (matching the version AGP builds with, asserted), runs the 204-check headless bench, then `tools/check_build_config.py` |
+| **Verify engine** | every push, PR, manual run | Installs the pinned Kotlin compiler (matching the version AGP builds with, asserted), runs the 236-check headless bench, then `tools/check_build_config.py` |
 | **Assemble debug APK** | after *Verify* | JDK 17 + Android SDK 34, `./gradlew :app:assembleDebug`, validates the APK with `aapt2` (package id, launcher activity), uploads `Pix2D-debug-apk` |
 | **Assemble release APK** | pushes of `v*` tags only | `:app:assembleRelease` → `Pix2D-release-apk` |
 

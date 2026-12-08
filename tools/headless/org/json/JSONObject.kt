@@ -5,8 +5,13 @@ package org.json
  * test bench (tools/headless). Mirrors the API subset the Pix2D engine uses so
  * scene serialization can be executed on a plain JVM.
  */
-class JSONObject {
-    private val map = LinkedHashMap<String, Any?>()
+class JSONObject private constructor(private val map: LinkedHashMap<String, Any?>) {
+
+    constructor() : this(LinkedHashMap())
+
+    // Same constructor forms the Android framework class offers, so bench code
+    // and engine code can be written against one API.
+    constructor(source: String) : this(LinkedHashMap(JsonEngine.parseObject(source).map))
 
     fun put(key: String, value: Boolean): JSONObject { map[key] = value; return this }
     fun put(key: String, value: Int): JSONObject { map[key] = value; return this }

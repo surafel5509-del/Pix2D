@@ -19,6 +19,8 @@ import com.pix2d.engine.physics.PhysicsWorld
 import com.pix2d.engine.scene.Scene
 import com.pix2d.engine.scripting.HealthScript
 import com.pix2d.engine.scripting.ScriptHolder as Holder
+import org.json.JSONObject
+import java.io.File
 
 /**
  * Pix2D headless test bench.
@@ -57,6 +59,7 @@ fun main() {
     testMutationSafety()
     testTemplates()
     testFrameResilience()
+    testProjectFolders()
 
     println("\n" + "=".repeat(64))
     println("PASSED $passed   FAILED $failed")
@@ -841,4 +844,100 @@ private fun testFrameResilience() {
     broken.reset()
     check("reset clears counters", broken.totalFailures == 0 && broken.consecutiveFailures == 0)
     check("reset clears the last failure", broken.lastFailure == null && !broken.isBroken && !broken.isBackingOff)
+}
+
+// ------------------------------------------------------ project on disk
+
+/**
+ * The "New Project" path, end to end, on a real directory: what the Maker writes
+ * is what the player and the Maker read back. This is the path that has to work
+ * for the launcher, so it is tested with the same code the device runs (the
+ * project store is deliberately free of Android APIs).
+ */
+private fun testProjectFolders() {
+    group("Projects: create, validate, repair, duplicate on disk")
+
+    val temp = kotlin.io.path.createTempDirectory("pix2d-bench").toFile()
+    try {
+        // 1. A platformer project is complete and openable.
+        val root = File(temp, "MyGame")
+        val created = com.pix2d.engine.project.ProjectStore.create(
+            root, "MyGame", com.pix2d.engine.assets.Templates.Kind.PLATFORMER
+        )
+        check("project creation reports success", created.ok, created.warning ?: "")
+        check("project has no degradation warning", created.warning == null, created.warning ?: "")
+        check("project wrote a start scene", created.scenePath == "Scenes/Level 1.scene", "${created.scenePath}")
+        check("project scene has entities", created.entityCount > 5, "${created.entityCount}")
+
+        for (folder in com.pix2d.engine.project.ProjectStore.FOLDERS) {
+            check("project has $folder folder", File(root, folder).isDirectory)
+        }
+        val settingsFile = File(root, "ProjectSettings.json")
+        check("project settings written", settingsFile.isFile)
+        val settings = com.pix2d.engine.project.ProjectSettings()
+        check("project settings parse", settings.load(settingsFile))
+        check("settings name the project", settings.projectName == "MyGame", settings.projectName)
+        check("settings point at the written scene",
+            settings.startScene == "Scenes/Level 1.scene", settings.startScene)
+        check("settings have a usable package id",
+            settings.packageId.matches(Regex("com\\.pix2d\\.[a-z0-9]+")), settings.packageId)
+
+        // 2. Reading it back gives a playable scene (camera + a player).
+        val loaded = com.pix2d.engine.project.ProjectStore.validate(root, settings.startScene)
+        check("written scene validates", loaded.ok, loaded.warning ?: "")
+        check("validated scene has a camera", loaded.warning == null, loaded.warning ?: "")
+        val scene = Scene.fromJson(JSONObject.fromString(File(root, settings.startScene).readText()))
+        check("scene has a main camera", scene.getMainCamera() != null)
+        check("platformer scene has a player", scene.world.findByTag("Player").isNotEmpty())
+
+        // 3. A missing start scene is detected instead of silently opening blank.
+        val missing = com.pix2d.engine.project.ProjectStore.validate(root, "Scenes/Nope.scene")
+        check("missing scene is reported", !missing.ok && missing.warning?.contains("Missing") == true,
+            missing.warning ?: "")
+
+        // 4. A corrupt scene file is reported, not thrown.
+        File(root, "Scenes/Bad.scene").writeText("{ this is not json")
+        val corrupt = com.pix2d.engine.project.ProjectStore.validate(root, "Scenes/Bad.scene")
+        check("corrupt scene is reported", !corrupt.ok, corrupt.warning ?: "")
+
+        // 5. A template that cannot build still yields an openable project.
+        val partialRoot = File(temp, "Partial")
+        val partial = com.pix2d.engine.project.ProjectStore.create(
+            partialRoot, "Partial", com.pix2d.engine.assets.Templates.Kind.PLATFORMER,
+            installAssets = { false } // pretend every starter asset is missing
+        )
+        check("creation survives missing starter assets", partial.ok, partial.warning ?: "")
+        check("missing assets are reported", partial.warning?.contains("Starter assets missing") == true,
+            partial.warning ?: "")
+        check("scene is still written", partial.scenePath != null && partial.entityCount > 0)
+
+        // 6. Half-written folders (interrupted creation) are cleaned up.
+        val junk = File(temp, "Broken_1").apply { mkdirs(); File(this, "Sprites").mkdirs() }
+        File(temp, "Empty_1").mkdirs()
+        File(temp, "Good").apply { mkdirs() }.let { File(it, "ProjectSettings.json").writeText("{}") }
+        val removed = com.pix2d.engine.project.ProjectStore.cleanupBroken(temp)
+        check("incomplete folders removed", removed.containsAll(listOf("Broken_1", "Empty_1")),
+            "removed=$removed")
+        check("real projects are kept", File(temp, "MyGame").isDirectory && File(temp, "Good").isDirectory)
+        check("junk folder is gone", !junk.exists())
+
+        // 7. Duplication copies content instead of creating an empty project.
+        val copyRoot = File(temp, "MyGame_copy")
+        check("duplicate succeeds", com.pix2d.engine.project.ProjectStore.duplicate(root, copyRoot))
+        check("duplicate has the scene",
+            File(copyRoot, "Scenes/Level 1.scene").isFile)
+        check("duplicate is openable",
+            com.pix2d.engine.project.ProjectStore.validate(copyRoot, "Scenes/Level 1.scene").ok)
+
+        // 8. Creation into an unwritable location fails cleanly (no crash, no half project).
+        val blocked = File(temp, "blocked")
+        blocked.writeText("not a directory")
+        val refused = com.pix2d.engine.project.ProjectStore.create(
+            File(blocked, "Child"), "Nope", com.pix2d.engine.assets.Templates.Kind.EMPTY_2D
+        )
+        check("unwritable target fails cleanly", !refused.ok, refused.warning ?: "")
+        check("failure explains itself", !refused.warning.isNullOrBlank())
+    } finally {
+        temp.deleteRecursively()
+    }
 }

@@ -24,6 +24,10 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 dependencies {
+    // org.json is provided by the Android framework at runtime (no Maven artifact:
+    // it would duplicate framework classes at dex time). Compiling against the
+    // framework stub keeps JSON helpers usable from plain-JVM code paths too.
+    compileOnly("org.json:json:20240303")
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.appcompat:appcompat:1.6.1")
     implementation("com.google.android.material:material:1.11.0")

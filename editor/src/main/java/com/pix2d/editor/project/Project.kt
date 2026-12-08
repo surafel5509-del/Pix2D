@@ -307,6 +307,12 @@ class Project(
                     project.lastError = "Could not write ProjectSettings.json in $root"
                 }
                 project.applyTemplate(template, context)
+                // Verify what was written: a project that opens into nothing looks
+                // like a crash to the user, so treat it as one and say why.
+                val check = project.validateStartScene()
+                if (!check.ok) {
+                    project.lastError = check.warning ?: "Starter scene is not readable"
+                }
                 project
             } catch (e: Throwable) {
                 // Creation must never crash the launcher: return null and let the
@@ -320,15 +326,12 @@ class Project(
         /** Copies an existing project folder into a new project of the same name + _copy. */
         fun duplicate(context: Context, requestedName: String, source: File): Project? {
             return try {
-                val baseDir = FileUtils.externalProjectsDir(context)
-                val root = FileUtils.uniqueDirectory(baseDir, sanitize(requestedName))
-                source.walkTopDown().filter { it.isFile }.forEach { file ->
-                    val relative = file.relativeTo(source).path
-                    val target = File(root, relative)
-                    target.parentFile?.let { FileUtils.ensureDirectory(it) }
-                    if (!FileUtils.copy(file, target)) throw java.io.IOException("copy failed: $relative")
+                val root = FileUtils.uniqueDirectory(FileUtils.externalProjectsDir(context), sanitize(requestedName))
+                if (!com.pix2d.engine.project.ProjectStore.duplicate(source, root)) {
+                    FileUtils.deleteRecursive(root)
+                    return null
                 }
-                // Keep the original name in settings if it had one, otherwise the folder name.
+                // Keep the copied settings (name, start scene) but fix an empty name.
                 val settings = ProjectSettings.loadOrCreate(root)
                 if (settings.projectName.isBlank()) settings.projectName = root.name
                 val project = Project(root, settings)
@@ -354,18 +357,8 @@ class Project(
          * process being killed, storage full). A folder with no ProjectSettings.json
          * and no scene would otherwise show up as a project that refuses to open.
          */
-        fun cleanupBrokenProjects(context: Context): List<String> {
-            val base = FileUtils.externalProjectsDir(context)
-            val removed = mutableListOf<String>()
-            base.listFiles { file -> file.isDirectory }?.forEach { dir ->
-                val hasSettings = File(dir, "ProjectSettings.json").isFile
-                val hasScene = File(dir, "Scenes").listFiles()?.any { it.isFile } == true
-                if (!hasSettings && !hasScene) {
-                    if (FileUtils.deleteRecursive(dir)) removed.add(dir.name)
-                }
-            }
-            return removed
-        }
+        fun cleanupBrokenProjects(context: Context): List<String> =
+            com.pix2d.engine.project.ProjectStore.cleanupBroken(FileUtils.externalProjectsDir(context))
 
         fun listProjects(context: Context): List<File> {
             val base = FileUtils.externalProjectsDir(context)
@@ -374,74 +367,42 @@ class Project(
     }
 
     /**
-     * Fills a freshly created (or explicitly re-templated) project with starter
-     * content.
+     * Fills the project with starter content.
      *
-     * Every step is independent and best-effort: a missing bundled asset or a
-     * template that fails to build must never leave the project without a scene,
-     * because a scene-less project is what makes the Maker look "broken". On any
-     * failure we keep going and fall back to a minimal authored scene, recording
-     * the reason in [lastError] so the UI can show it.
+     * Delegates to [com.pix2d.engine.project.ProjectStore], which the headless
+     * bench exercises against a real temp directory: it is best-effort (a missing
+     * bundled asset or a template that fails to build degrades to a minimal scene
+     * instead of leaving the project unopenable) and always reports why through
+     * [lastError].
      */
     fun applyTemplate(template: Template, context: Context? = null) {
-        ensureStructure()
         val kind = when (template) {
             Template.EMPTY_2D -> com.pix2d.engine.assets.Templates.Kind.EMPTY_2D
             Template.PLATFORMER -> com.pix2d.engine.assets.Templates.Kind.PLATFORMER
             Template.TOP_DOWN -> com.pix2d.engine.assets.Templates.Kind.TOP_DOWN
         }
-
-        // 1) Copy the bundled art/sound the template references. A missing item is
-        //    reported but does not stop the project from being usable.
-        if (context != null) {
-            val wanted = runCatching { com.pix2d.engine.assets.Templates.assetsUsedBy(kind) }
-                .getOrDefault(emptyList())
-            for (assetPath in wanted) {
-                val item = com.pix2d.engine.assets.AssetLibrary.items.firstOrNull { it.relativePath == assetPath }
-                val installed = item?.let { com.pix2d.engine.assets.AssetLibrary.install(context, root, it) }
-                if (installed == null) {
-                    lastError = "Starter asset $assetPath could not be installed"
-                    Logger.w(lastError!!)
-                }
+        val installAssets: ((String) -> Boolean)? = context?.let { ctx ->
+            { assetPath: String ->
+                val item = com.pix2d.engine.assets.AssetLibrary.items
+                    .firstOrNull { it.relativePath == assetPath }
+                item != null && com.pix2d.engine.assets.AssetLibrary.install(ctx, root, item) != null
             }
         }
-
-        // 2) Build the scene from the real engine template so the Maker and the
-        //    runtime agree. If anything in it fails, fall back to a bare scene.
-        val built = runCatching {
-            com.pix2d.engine.assets.Templates.build(kind, com.pix2d.engine.assets.Templates.NullTextures)
-        }.onFailure {
-            lastError = "Template ${kind.label} failed to build: ${it.message}"
-            Logger.e(lastError!!, it)
-        }.getOrNull()
-
-        val scene = built ?: run {
-            val background = com.pix2d.engine.math.Color(0.075f, 0.086f, 0.12f, 1f)
-            com.pix2d.engine.scene.Scene("Main").apply {
-                backgroundColor = background
-                val cam = createEntity("Main Camera", com.pix2d.engine.math.Vec2(0f, 1f))
-                cam.addComponent<com.pix2d.engine.components.CameraComponent>().apply {
-                    isMain = true
-                    orthographicSize = 6f
-                    this.backgroundColor = background
-                }
-                cameraEntityId = cam.id
-                isDirty = false
-            }
-        }
-        val targetName = "Scenes/" + if (built != null) {
-            com.pix2d.engine.assets.Templates.sceneFileName(kind)
-        } else "Main.scene"
-
-        if (!saveScene(targetName, scene) && lastError == null) {
-            lastError = "Could not write $targetName (storage full or not writable)"
-        }
-        settings.startScene = targetName
-        settings.orientation = ProjectSettings.Orientation.LANDSCAPE
-        if (!saveSettings() && lastError == null) {
-            lastError = "Could not write ProjectSettings.json"
-        }
+        val result = com.pix2d.engine.project.ProjectStore.create(
+            root, settings.projectName, kind, installAssets
+        )
+        // Smart casts do not cross module boundaries for library properties.
+        val writtenScene = result.scenePath
+        if (writtenScene != null) settings.startScene = writtenScene
+        settings.orientation = com.pix2d.engine.project.ProjectSettings.Orientation.LANDSCAPE
+        saveSettings()
+        if (!result.ok) lastError = result.warning ?: "Could not build the starter scene"
+        else if (result.warning != null) lastError = result.warning
     }
+
+    /** Reads the scene back and reports whether the project is actually openable. */
+    fun validateStartScene(): com.pix2d.engine.project.ProjectStore.Result =
+        com.pix2d.engine.project.ProjectStore.validate(root, settings.startScene)
 
     fun saveScene(relativePath: String, scene: com.pix2d.engine.scene.Scene): Boolean {
         val file = File(root, relativePath)

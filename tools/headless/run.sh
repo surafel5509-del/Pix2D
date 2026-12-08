@@ -35,7 +35,7 @@ mkdir -p "$OUT"
 ENGINE_SRC=$(find "$ROOT/engine/src/main/java/com/pix2d/engine" -name '*.kt' \
   ! -path '*/renderer/*' ! -path '*/audio/*' ! -path '*/ui/*' \
   ! -path '*/assets/Assets.kt' ! -path '*/assets/AssetLibrary.kt' \
-  ! -path '*/input/*' ! -path '*/core/*' ! -name 'Utils.kt' | sort)
+  ! -path '*/input/*' ! -path '*/core/*' ! -name 'BitmapUtils.kt' | sort)
 
 echo "▸ compiling headless bench"
 "$JAVA" -cp "$COMPILER_CP" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
@@ -43,7 +43,9 @@ echo "▸ compiling headless bench"
   -cp "$KOTLIN_STDLIB" \
   -d "$OUT" \
   "$HERE"/org/json/*.kt \
-  "$HERE"/stubs/com/pix2d/engine/utils/Logger.kt \
+  "$HERE"/stubs/android/content/ContextStub.kt \
+  "$HERE"/stubs/android/os/EnvironmentStub.kt \
+  "$HERE"/stubs/android/util/Log.kt \
   "$HERE"/stubs/com/pix2d/engine/renderer/Texture.kt \
   "$HERE"/stubs/com/pix2d/engine/input/InputStub.kt \
   "$HERE"/stubs/com/pix2d/engine/core/EngineStub.kt \
