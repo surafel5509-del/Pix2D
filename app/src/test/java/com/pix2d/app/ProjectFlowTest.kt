@@ -71,7 +71,10 @@ class ProjectFlowTest {
         project!!
         created.add(project.root)
 
-        assertNull("creation was not degraded", project.lastError)
+        assertEquals(
+            "creation was not degraded (root=${project.root}, files=${project.root.walkTopDown().filter { it.isFile }.map { it.relativeTo(project.root).path }.toList()})",
+            null, project.lastError
+        )
         assertTrue("settings file written", File(project.root, "ProjectSettings.json").isFile)
         assertTrue("start scene exists", File(project.root, project.settings.startScene).isFile)
         assertTrue(

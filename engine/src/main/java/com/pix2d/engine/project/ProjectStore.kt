@@ -113,7 +113,14 @@ object ProjectStore {
     /** Loads [relative] back out of [root] and reports whether it is usable. */
     fun validate(root: File, relative: String): Result {
         val file = File(root, relative)
-        if (!file.isFile) return Result(false, relative, 0, "Missing scene file $relative")
+        if (!file.isFile) {
+            // Name what is actually there: "scene missing" alone is impossible to act on.
+            val present = File(root, "Scenes").listFiles()?.joinToString(", ") { it.name } ?: "<no Scenes folder>"
+            return Result(
+                false, relative, 0,
+                "Missing scene file $relative (looked in ${file.absolutePath}; Scenes has: $present)"
+            )
+        }
         return runCatching {
             val scene = Scene.fromJson(JSONObject(file.readText()))
             val hasCamera = scene.getMainCamera() != null
