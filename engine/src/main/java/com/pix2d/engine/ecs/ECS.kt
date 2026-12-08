@@ -173,6 +173,9 @@ class World(var sceneName: String = "Untitled") {
 
     fun createEntity(name: String): Entity {
         val e = EntityManager.create(name)
+        // Every entity owns a Transform from birth, like a Unity GameObject,
+        // so position/rotation reads never race with lazily added components.
+        if (!e.hasComponent<Transform>()) e.addComponent<Transform>()
         addEntity(e)
         return e
     }

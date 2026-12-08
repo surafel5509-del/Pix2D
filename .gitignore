@@ -22,3 +22,6 @@ captures/
 
 # Kotlin
 .kotlin/
+
+# Headless bench output
+build/headless/

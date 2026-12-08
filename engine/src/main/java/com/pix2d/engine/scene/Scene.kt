@@ -495,8 +495,8 @@ class Scene(var name: String = "Untitled Scene") {
                 entity.tag = entityJson.optString("tag", "Untagged")
                 entity.layer = entityJson.optInt("layer", 0)
                 entity.isActive = entityJson.optBoolean("isActive", true)
-                entity.addComponent<Transform>()
-                    idMap[entityJson.optInt("id", -1)] = entity
+                if (!entity.hasComponent<Transform>()) entity.addComponent<Transform>()
+                idMap[entityJson.optInt("id", -1)] = entity
                 val parentId = entityJson.optInt("parentId", -1)
                 if (parentId > 0) parents[entity] = parentId
                 val components = entityJson.optJSONArray("components") ?: continue
@@ -567,7 +567,7 @@ class Scene(var name: String = "Untitled Scene") {
                 entity.tag = entityJson.optString("tag", "Untagged")
                 entity.layer = entityJson.optInt("layer", 0)
                 entity.isActive = entityJson.optBoolean("isActive", true)
-                entity.addComponent<Transform>()
+                if (!entity.hasComponent<Transform>()) entity.addComponent<Transform>()
                 idMap[entityJson.optInt("id", -1)] = entity
                 val parentId = entityJson.optInt("parentId", -1)
                 if (parentId > 0) parents[entity] = parentId

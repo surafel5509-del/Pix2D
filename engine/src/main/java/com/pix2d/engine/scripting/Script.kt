@@ -64,7 +64,7 @@ abstract class GameScript {
     fun playSound(name: String, volume: Float = 1f) { Engine.audio?.playSfx(name, volume) }
     fun playMusic(name: String, loop: Boolean = true) { Engine.audio?.playMusic(name, loop) }
 
-    fun log(message: String) { android.util.Log.i("Pix2D/Script", "${entity.name}: $message") }
+    fun log(message: String) { com.pix2d.engine.utils.Logger.i("${entity.name}: $message") }
 
     fun findEntity(name: String): Entity? = Engine.world?.find(name)
     fun findEntitiesWithTag(tag: String): List<Entity> = Engine.world?.findByTag(tag) ?: emptyList()

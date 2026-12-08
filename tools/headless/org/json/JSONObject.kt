@@ -1,0 +1,87 @@
+package org.json
+
+/**
+ * Minimal stand-in for Android's org.json.JSONObject, used only by the headless
+ * test bench (tools/headless). Mirrors the API subset the Pix2D engine uses so
+ * scene serialization can be executed on a plain JVM.
+ */
+class JSONObject {
+    private val map = LinkedHashMap<String, Any?>()
+
+    fun put(key: String, value: Boolean): JSONObject { map[key] = value; return this }
+    fun put(key: String, value: Int): JSONObject { map[key] = value; return this }
+    fun put(key: String, value: Long): JSONObject { map[key] = value; return this }
+    fun put(key: String, value: Double): JSONObject { map[key] = value; return this }
+    fun put(key: String, value: Float): JSONObject { map[key] = value.toDouble(); return this }
+    fun put(key: String, value: String?): JSONObject { map[key] = value; return this }
+    fun put(key: String, value: JSONObject?): JSONObject { map[key] = value; return this }
+    fun put(key: String, value: JSONArray?): JSONObject { map[key] = value; return this }
+    fun put(key: String, value: Any?): JSONObject { map[key] = value; return this }
+    fun putOpt(key: String?, value: Any?): JSONObject {
+        if (key != null && value != null) map[key] = value
+        return this
+    }
+
+    fun has(key: String): Boolean = map.containsKey(key)
+    fun isNull(key: String): Boolean = map[key] == null
+    fun opt(key: String): Any? = map[key]
+    fun get(key: String): Any? = map[key]
+    fun remove(key: String): Any? = map.remove(key)
+    fun keys(): Set<String> = map.keys
+    fun length(): Int = map.size
+    fun lengthValue(): Int = map.size
+    fun optValue(key: String): Any? = map[key]
+
+    fun optString(key: String, fallback: String = ""): String {
+        val v = map[key] ?: return fallback
+        return v.toString()
+    }
+    fun getString(key: String): String = optString(key)
+
+    fun optInt(key: String, fallback: Int = 0): Int = when (val v = map[key]) {
+        is Number -> v.toInt()
+        is String -> v.trim().toIntOrNull() ?: fallback
+        else -> fallback
+    }
+    fun getInt(key: String): Int = optInt(key)
+
+    fun optLong(key: String, fallback: Long = 0L): Long = when (val v = map[key]) {
+        is Number -> v.toLong()
+        is String -> v.trim().toLongOrNull() ?: fallback
+        else -> fallback
+    }
+    fun getLong(key: String): Long = optLong(key)
+
+    fun optDouble(key: String, fallback: Double = 0.0): Double = when (val v = map[key]) {
+        is Number -> v.toDouble()
+        is String -> v.trim().toDoubleOrNull() ?: fallback
+        else -> fallback
+    }
+    fun getDouble(key: String): Double = optDouble(key)
+
+    fun optBoolean(key: String, fallback: Boolean = false): Boolean = when (val v = map[key]) {
+        is Boolean -> v
+        is String -> v.toBooleanStrictOrNull() ?: fallback
+        else -> fallback
+    }
+    fun getBoolean(key: String): Boolean = optBoolean(key)
+
+    fun optJSONObject(key: String): JSONObject? = map[key] as? JSONObject
+    fun getJSONObject(key: String): JSONObject = optJSONObject(key) ?: JSONObject()
+    fun optJSONArray(key: String): JSONArray? = map[key] as? JSONArray
+    fun getJSONArray(key: String): JSONArray = optJSONArray(key) ?: JSONArray()
+
+    fun names(): JSONArray {
+        val array = JSONArray()
+        map.keys.forEach { array.put(it) }
+        return array
+    }
+
+    fun toString(indentSpaces: Int): String = JsonEngine.write(this, indentSpaces, 0)
+    override fun toString(): String = JsonEngine.write(this, 0, 0)
+
+    companion object {
+        fun fromString(text: String): JSONObject = JsonEngine.parseObject(text)
+        fun quote(data: String): String = JsonEngine.quote(data)
+    }
+}
