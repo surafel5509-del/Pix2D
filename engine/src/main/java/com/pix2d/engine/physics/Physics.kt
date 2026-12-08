@@ -81,6 +81,12 @@ class PhysicsWorld(private val world: World) {
             }
         }
 
+        // Contacts have been resolved, so anything that was still accelerating
+        // downward (or upward) into a surface is now resting on it. Recording
+        // that here keeps grounded state correct for the next frame instead of
+        // letting gravity re-accelerate a body that is already supported.
+        updateGroundedState()
+
         // Exit events
         for (pair in previousPairs) {
             if (contactPairs.contains(pair)) continue
@@ -112,6 +118,41 @@ class PhysicsWorld(private val world: World) {
             if (!body.freezeRotation) {
                 transform.rotation += body.angularVelocity * dt
                 body.angularVelocity *= (1f - body.angularDrag * dt).coerceIn(0f, 1f)
+            }
+        }
+    }
+
+    /**
+     * Marks dynamic bodies as grounded when another collider sits directly
+     * beneath them. The engine, scripts and the Maker can all read this.
+     */
+    private fun updateGroundedState() {
+        for (entity in world.entities.toList()) {
+            if (!entity.isActiveInHierarchy()) continue
+            val body = entity.getComponent<RigidBody2D>() ?: continue
+            if (!body.enabled || !body.isDynamic) continue
+            body.isGrounded = false
+        }
+        val colliders = collectColliders()
+        for (i in colliders.indices) {
+            val a = colliders[i]
+            val body = a.entity.getComponent<RigidBody2D>() ?: continue
+            if (!body.enabled || !body.isDynamic) continue
+            val boundsA = a.collider.getBounds(a.transform)
+            for (j in colliders.indices) {
+                if (i == j) continue
+                val b = colliders[j]
+                if (b.collider.isTrigger) continue
+                val boundsB = b.collider.getBounds(b.transform)
+                val overlapX = minOf(boundsA.right, boundsB.right) - maxOf(boundsA.left, boundsB.left)
+                if (overlapX <= 0.01f) continue
+                val gap = boundsA.bottom - boundsB.top
+                // Tolerance scales with the body so fast fallers are not missed.
+                val tolerance = 0.02f + kotlin.math.abs(body.velocity.y) * fixedDelta
+                if (gap in -0.01f..tolerance) {
+                    body.isGrounded = true
+                    break
+                }
             }
         }
     }
@@ -152,6 +193,17 @@ class PhysicsWorld(private val world: World) {
 
         val overlap = computeOverlap(a, b, boundsA, boundsB) ?: return
         val isTrigger = a.collider.isTrigger || b.collider.isTrigger
+
+        // Box-vs-box payloads report a collision even when they merely touch
+        // (zero thickness). Only a real overlap may be pushed apart; treating a
+        // resting contact as penetration makes a body hop forever.
+        val boxVsBox = a.collider is BoxCollider2D && b.collider is BoxCollider2D
+        val tinyY = 0.0005f
+        val touchingOnly = boxVsBox &&
+            (kotlin.math.abs(boundsA.bottom - boundsB.top) <= tinyY ||
+                kotlin.math.abs(boundsA.top - boundsB.bottom) <= tinyY ||
+                kotlin.math.abs(boundsA.left - boundsB.right) <= tinyY ||
+                kotlin.math.abs(boundsA.right - boundsB.left) <= tinyY)
         val key = pairKey(a.entity.id, b.entity.id)
         val info = CollisionInfo(a.entity, b.entity, overlap.normal, overlap.penetration, isTrigger,
             Vec2((boundsA.center.x + boundsB.center.x) * 0.5f, (boundsA.center.y + boundsB.center.y) * 0.5f))
@@ -171,13 +223,13 @@ class PhysicsWorld(private val world: World) {
         }
 
         lastStepCollisionCount++
-        collisionCallbacks.forEach { it(info) }
+        if (!touchingOnly) collisionCallbacks.forEach { it(info) }
         if (isNew) {
             collisionEnterCallbacks.forEach { it(info) }
             notifyCollisionScripts(a.entity, b.entity)
             notifyCollisionScripts(b.entity, a.entity)
         }
-        resolve(a, b, overlap, bodyA, bodyB)
+        if (!touchingOnly) resolve(a, b, overlap, bodyA, bodyB)
     }
 
     private data class Overlap(val normal: Vec2, val penetration: Float)

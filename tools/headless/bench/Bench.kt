@@ -55,6 +55,7 @@ fun main() {
     testScripting()
     testScenesAndTemplates()
     testMutationSafety()
+    testTemplates()
 
     println("\n" + "=".repeat(64))
     println("PASSED $passed   FAILED $failed")
@@ -456,7 +457,7 @@ private fun testScripting() {
     val animScript = AnimationScript()
     animScript.entity = animEntity
     scriptHolder.script = animScript
-    val clip = AnimationClip.single(com.pix2d.engine.renderer.Texture(8, 8, "s.png"))
+    val clip = AnimationClip.single(com.pix2d.engine.renderer.Texture(8, 8).also { it.name = "s.png" })
     animEntity.getComponent<com.pix2d.engine.components.Animator>()?.let { it.addClip(clip) }
         ?: animEntity.addComponent(com.pix2d.engine.components.Animator()).apply { addClip(clip) }
     animScript.playAnimation("Default")
@@ -476,6 +477,115 @@ private class TimedScript : com.pix2d.engine.scripting.GameScript() {
 
 private class AnimationScript : com.pix2d.engine.scripting.GameScript()
 
+
+// ----------------------------------------------------- playable templates
+
+/**
+ * Builds each starter template with the headless texture provider and simulates
+ * it: the player must fall onto solid ground, coins must be collectable, enemies
+ * must exist with behaviour attached, and the scene must survive a save/load
+ * round trip unchanged. This is what "the template is playable" means in tests.
+ */
+private fun testTemplates() {
+    group("Templates: platformer + top down are playable")
+
+    for (kind in listOf(com.pix2d.engine.assets.Templates.Kind.EMPTY_2D, com.pix2d.engine.assets.Templates.Kind.PLATFORMER, com.pix2d.engine.assets.Templates.Kind.TOP_DOWN)) {
+        val scene = com.pix2d.engine.assets.Templates.build(kind)
+        check("${kind.label}: builds entities", scene.world.entities.size > 1, "${scene.world.entities.size}")
+        check("${kind.label}: has a main camera", scene.getMainCamera() != null)
+
+        val json = scene.toJson()
+        val restored = Scene.fromJson(json)
+        check("${kind.label}: survives JSON round trip",
+            restored.world.entities.size == scene.world.entities.size,
+            "${restored.world.entities.size} vs ${scene.world.entities.size}")
+    }
+
+    // ---- platformer simulation: gravity must be stopped by the ground.
+    val platformer = com.pix2d.engine.assets.Templates.build(com.pix2d.engine.assets.Templates.Kind.PLATFORMER)
+    Engine.world = platformer.world
+    val player = platformer.world.findByTag("Player").firstOrNull()
+    check("platformer: player exists", player != null)
+    check("platformer: player is a sprite", player?.hasComponent<SpriteRenderer>() == true)
+    check("platformer: player is animated", player?.hasComponent<com.pix2d.engine.components.Animator>() == true)
+    check("platformer: player has a controller script", player?.hasComponent<com.pix2d.engine.scripting.ScriptHolder>() == true)
+    check("platformer: terrain tilemap populated", run {
+        val map = platformer.world.entities.firstOrNull { it.hasComponent<com.pix2d.engine.components.Tilemap>() }
+            ?.getComponent<com.pix2d.engine.components.Tilemap>()
+        (map?.tiles?.size ?: 0) > 20
+    })
+    check("platformer: coins present", platformer.world.findByTag("Pickup").size >= 5,
+        "${platformer.world.findByTag("Pickup").size}")
+    check("platformer: enemies present", platformer.world.findByTag("Enemy").isNotEmpty())
+    check("platformer: camera follows player", run {
+        val cam = platformer.getMainCamera()
+        val holder = cam?.getComponent<com.pix2d.engine.scripting.ScriptHolder>()?.script
+        holder is com.pix2d.engine.scripting.CameraFollowScript
+    })
+
+    val physics = PhysicsWorld(platformer.world)
+    physics.gravity = platformer.gravity
+    Engine.physics = physics
+    if (player != null) {
+
+        val start = player.transform.position.copyVec()
+        repeat(240) { physics.step(1f / 60f) }
+        val landed = player.transform.position.copyVec()
+        check("platformer: player falls from spawn", landed.y < start.y, "start=${start.y} end=${landed.y}")
+        check("platformer: player lands on ground (no fall through)", landed.y > -5f, "y=${landed.y}")
+        check("platformer: player stays in the level", kotlin.math.abs(landed.x) < 20f, "x=${landed.x}")
+    }
+
+    // ---- coin collection: CoinScript destroys itself on trigger
+    val coin = platformer.world.findByTag("Pickup").firstOrNull()
+    if (coin != null) {
+        val holder = coin.getComponent<com.pix2d.engine.scripting.ScriptHolder>()
+        check("platformer: coin has script", holder != null)
+        holder?.script?.entity = coin
+        holder?.script?.onStart()
+        val other = platformer.world.createEntity("Tester")
+        other.tag = "Player"
+        holder?.script?.onTriggerEnter2D(other)
+        platformer.world.flushDestruction()
+        check("platformer: coin is collected on trigger", !platformer.world.entities.contains(coin))
+    }
+
+    // ---- top down: no gravity, player must hold still when idle
+    val topDown = com.pix2d.engine.assets.Templates.build(com.pix2d.engine.assets.Templates.Kind.TOP_DOWN)
+    check("top down: uses lighting", topDown.useLighting)
+    check("top down: has lights", topDown.world.entities.count { it.hasComponent<com.pix2d.engine.components.Light2D>() } >= 3)
+    check("top down: has walls", topDown.world.findByTag("Wall").isNotEmpty())
+    Engine.world = topDown.world
+    val tdPlayer = topDown.world.findByTag("Player").firstOrNull()
+    if (tdPlayer != null) {
+        val before = tdPlayer.transform.position.copyVec()
+        val tdPhysics = PhysicsWorld(topDown.world)
+        tdPhysics.gravity = topDown.gravity
+        repeat(120) { tdPhysics.step(1f / 60f) }
+        check("top down: idle player does not drift",
+            tdPlayer.transform.position.distance(before) < 0.5f,
+            "moved ${tdPlayer.transform.position.distance(before)}")
+    }
+
+    // ---- every script a template attaches must exist in the registry
+    for (kind in listOf(com.pix2d.engine.assets.Templates.Kind.PLATFORMER, com.pix2d.engine.assets.Templates.Kind.TOP_DOWN)) {
+        val names = com.pix2d.engine.assets.Templates.availableScripts()
+        val used: List<String> = com.pix2d.engine.assets.Templates.scriptsUsedBy(kind)
+        val missing: List<String> = used.filter { scriptName -> names.indexOf(scriptName) < 0 }
+        check("$kind: template scripts are registered", missing.isEmpty(), "missing=$missing")
+    }
+    val scene = com.pix2d.engine.assets.Templates.build(com.pix2d.engine.assets.Templates.Kind.PLATFORMER)
+    for (entity in scene.world.entities) {
+        val script = entity.getComponent<com.pix2d.engine.scripting.ScriptHolder>()?.script
+        val scriptName: String? = if (script == null) null else script.javaClass.simpleName
+        check("script $scriptName is registry-known",
+            script == null || scriptName in com.pix2d.engine.assets.Templates.availableScripts(),
+            scriptName ?: "none")
+    }
+
+    Engine.world = null
+    Engine.physics = null
+}
 
 // -------------------------------------------------- mutation safety
 

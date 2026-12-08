@@ -293,7 +293,7 @@ class Project(
                 val project = Project(root, settings)
                 project.ensureStructure()
                 project.saveSettings()
-                project.applyTemplate(template)
+                project.applyTemplate(template, context)
                 project
             } catch (e: Exception) {
                 Logger.e("Project creation failed", e)
@@ -315,51 +315,29 @@ class Project(
         }
     }
 
-    fun applyTemplate(template: Template) {
+    fun applyTemplate(template: Template, context: Context? = null) {
         ensureStructure()
-        when (template) {
-            Template.EMPTY_2D -> {
-                val scene = com.pix2d.engine.scene.Scene("Main")
-                scene.createCamera("Main Camera", com.pix2d.engine.math.Vec2(0f, 1f)).getComponent<com.pix2d.engine.components.CameraComponent>()?.let {
-                    it.orthographicSize = 6f
-                }
-                saveScene("Scenes/Main.scene", scene)
-                settings.startScene = "Scenes/Main.scene"
-            }
-            Template.PLATFORMER -> {
-                val scene = com.pix2d.engine.scene.Scene("Level 1")
-                scene.createStarterLevel()
-                saveScene("Scenes/Level 1.scene", scene)
-                settings.startScene = "Scenes/Level 1.scene"
-                settings.orientation = ProjectSettings.Orientation.LANDSCAPE
-            }
-            Template.TOP_DOWN -> {
-                val scene = com.pix2d.engine.scene.Scene("World")
-                scene.createCamera("Main Camera").getComponent<com.pix2d.engine.components.CameraComponent>()?.let {
-                    it.orthographicSize = 8f
-                }
-                val player = scene.createSprite("Player", com.pix2d.engine.math.Vec2.ZERO)
-                player.tag = "Player"
-                player.addComponent<com.pix2d.engine.components.ShapeRenderer>().apply {
-                    shape = com.pix2d.engine.components.ShapeRenderer.Shape.CIRCLE
-                    size = com.pix2d.engine.math.Vec2(0.8f, 0.8f)
-                    color = com.pix2d.engine.math.Color(0.4f, 0.9f, 0.6f, 1f)
-                }
-                player.addComponent<com.pix2d.engine.components.CircleCollider2D>().radius = 0.4f
-                player.addComponent<com.pix2d.engine.components.RigidBody2D>().apply {
-                    useGravity = false
-                    freezeRotation = true
-                }
-                player.addComponent<com.pix2d.engine.scripting.ScriptHolder>().script =
-                    com.pix2d.engine.scripting.TopDownControllerScript()
-                scene.createTilemap("Ground").getComponent<com.pix2d.engine.components.Tilemap>()?.apply {
-                    tileSize = com.pix2d.engine.math.Vec2(1f, 1f)
-                    fill(-8, -8, 8, 8, 1)
-                }
-                saveScene("Scenes/World.scene", scene)
-                settings.startScene = "Scenes/World.scene"
+        // Copy the bundled art/sound the template references, then build the scene
+        // from the real engine template so the Maker and the runtime agree.
+        val kind = when (template) {
+            Template.EMPTY_2D -> com.pix2d.engine.assets.Templates.Kind.EMPTY_2D
+            Template.PLATFORMER -> com.pix2d.engine.assets.Templates.Kind.PLATFORMER
+            Template.TOP_DOWN -> com.pix2d.engine.assets.Templates.Kind.TOP_DOWN
+        }
+        if (context != null) {
+            for (assetPath in com.pix2d.engine.assets.Templates.assetsUsedBy(kind)) {
+                com.pix2d.engine.assets.AssetLibrary.items
+                    .firstOrNull { it.relativePath == assetPath }
+                    ?.let { com.pix2d.engine.assets.AssetLibrary.install(context, root, it) }
             }
         }
+        val built = com.pix2d.engine.assets.Templates.build(
+            kind, com.pix2d.engine.assets.Templates.NullTextures
+        )
+        val targetName = "Scenes/" + com.pix2d.engine.assets.Templates.sceneFileName(kind)
+        saveScene(targetName, built)
+        settings.startScene = targetName
+        settings.orientation = ProjectSettings.Orientation.LANDSCAPE
         saveSettings()
     }
 

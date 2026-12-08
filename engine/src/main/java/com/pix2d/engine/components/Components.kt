@@ -192,6 +192,12 @@ class RigidBody2D : Component() {
     enum class CollisionDetection { DISCRETE, CONTINUOUS }
 
     val isDynamic: Boolean get() = bodyType == BodyType.DYNAMIC
+
+    /**
+     * True while the physics solver sees another collider directly beneath this
+     * body. Written by [com.pix2d.engine.physics.PhysicsWorld] every step.
+     */
+    var isGrounded: Boolean = false
     val isStatic: Boolean get() = bodyType == BodyType.STATIC
 
     fun addForce(force: Vec2) { if (isDynamic) velocity = velocity + force / mass.coerceAtLeast(0.0001f) }

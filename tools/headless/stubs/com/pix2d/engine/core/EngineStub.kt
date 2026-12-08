@@ -13,6 +13,7 @@ import com.pix2d.engine.scene.Scene
 object Engine {
     var world: World? = null
     var scene: Scene? = null
+    var physics: com.pix2d.engine.physics.PhysicsWorld? = null
     var audio: AudioEngine? = null
     var screenSize: Vec2 = Vec2(1080f, 1920f)
 

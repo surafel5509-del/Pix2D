@@ -33,7 +33,8 @@ mkdir -p "$OUT"
 # core are device-only; the bench supplies small stubs for the few symbols the
 # remaining layers need).
 ENGINE_SRC=$(find "$ROOT/engine/src/main/java/com/pix2d/engine" -name '*.kt' \
-  ! -path '*/renderer/*' ! -path '*/assets/*' ! -path '*/audio/*' ! -path '*/ui/*' \
+  ! -path '*/renderer/*' ! -path '*/audio/*' ! -path '*/ui/*' \
+  ! -path '*/assets/Assets.kt' ! -path '*/assets/AssetLibrary.kt' \
   ! -path '*/input/*' ! -path '*/core/*' ! -name 'Utils.kt' | sort)
 
 echo "▸ compiling headless bench"

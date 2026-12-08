@@ -215,10 +215,14 @@ class PlatformerControllerScript : GameScript() {
 
     override fun onUpdate(dt: Float) {
         val rb = body ?: return
+        // The physics solver publishes contact state every step; trust it first
+        // and let collision callbacks or a downward probe refine it.
+        if (rb.isGrounded) isGrounded = true
+        else probeGround(rb)
         val axis = Input.getAxis("Horizontal")
         if (isGrounded || canControlInAir) rb.velocity.x = axis * moveSpeed
 
-        if (kotlin.math.abs(rb.velocity.y) < 0.05f && isGrounded) {
+        if (isGrounded) {
             lastGroundedTime = Time.time
             jumpsUsed = 0
         }
@@ -235,6 +239,7 @@ class PlatformerControllerScript : GameScript() {
             jumpPressedTime = -99f
             lastGroundedTime = -99f
             isGrounded = false
+            rb.isGrounded = false
         }
 
         // Variable jump height
@@ -245,6 +250,17 @@ class PlatformerControllerScript : GameScript() {
         // Face movement direction
         val renderer = entity.getComponent<SpriteRenderer>()
         if (renderer != null && axis != 0f) renderer.flipX = axis < 0f
+    }
+
+    /**
+     * Fallback ground check for gameplay logic running outside the physics
+     * step (headless tests, editor preview). Casts a tiny ray downwards.
+     */
+    private fun probeGround(rb: RigidBody2D) {
+        if (rb.velocity.y > 0.1f) { isGrounded = false; return }
+        val sensorCorner = transform.position + Vec2(0f, -0.55f)
+        val hit = Engine.physics?.raycast(sensorCorner, Vec2(0f, -1f), 0.12f)
+        isGrounded = hit != null
     }
 
     override fun onCollisionEnter2D(other: Entity) {
