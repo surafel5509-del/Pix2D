@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="pix_background">#14161C</color>
+    <color name="pix_surface">#1B1E26</color>
+    <color name="pix_surface_alt">#21252F</color>
+    <color name="pix_accent">#3D8BFF</color>
+    <color name="pix_text">#EAF0F8</color>
+    <color name="pix_text_dim">#93A0B4</color>
+</resources>

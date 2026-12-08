@@ -1,2 +1,162 @@
-# Pix2D
-2D Game Engine And Maker
+# Pix2D — 2D Game Engine & Maker for Android
+
+**Pix2D** is a complete, professional 2D game engine **and** an in-engine Maker (editor), built from scratch
+for Android in **Kotlin + OpenGL ES 3.0**. There is no web wrapper, no Unity import, no sample UI — it is a
+self-contained authoring tool and runtime that runs entirely on a phone or tablet.
+
+Open the app, create a project from a template (or from nothing), build a scene with the hierarchy and
+inspector, paint tilemaps, drop in sprites, save prefabs, add animation clips, press **▶ Play**, and export a
+shippable game package — all on device.
+
+```
+Pix2D/
+├── engine/    :engine  — the runtime: GLES 3.0 renderer, ECS, physics, audio, input, scripting, scenes
+├── editor/    :editor  — the Maker: scene view, gizmos, hierarchy, inspector, assets, undo/redo, play-in-editor
+└── app/       :app     — the shell: project dashboard, Maker launcher, fullscreen player
+```
+
+| | |
+|---|---|
+| Language | Kotlin 1.9.22 |
+| Graphics | OpenGL ES 3.0 (`0x00030000`) |
+| Modules | `:engine` (library) · `:editor` (library) · `:app` (application) |
+| SDK | compileSdk/targetSdk 34 · minSdk 26 · Java 17 |
+| Build | Gradle 8.2 + AGP 8.2.2 (wrapper included) |
+
+---
+
+## 1. Build & run
+
+```bash
+git clone <this repo> Pix2D && cd Pix2D
+./gradlew :app:assembleDebug          # APK → app/build/outputs/apk/debug/app-debug.apk
+./gradlew installDebug                # install on a connected device
+```
+
+Requirements: Android SDK 34, JDK 17, a device/emulator with **OpenGL ES 3.0** (any phone from ~2016 on).
+
+`gradlew` is committed, so no local Gradle install is required — only the Android SDK (`ANDROID_HOME` or
+`local.properties` with `sdk.dir=…`).
+
+---
+
+## 2. Using the Maker
+
+| Step | Where |
+|---|---|
+| Create / open a project | Dashboard → **New Project** (Empty 2D, Platformer, Top Down) |
+| Add objects | Hierarchy `+` menu, or tap empty space and use the toolbar |
+| Select / move / rotate / scale | Tap in the scene view, then drag the gizmo handles |
+| Pan & zoom | One-finger drag with the pan tool, pinch, or the `+ / − / ⤢` buttons |
+| Edit properties | **Inspector** tab — every component, every field, live |
+| Import art / sound | **Project** tab → `＋` → Import Sprite (PNG) / Import Audio (WAV) |
+| Tile painting | Toolbar `▦` → pick brush → drag on the scene view |
+| Prefabs | Select an object → menu → **Save as Prefab**; drag it back from the Project tab |
+| Animation | Project tab → `＋` → **New Animation Clip** (sheet, columns/rows, fps) → assign to a selection |
+| Play | Toolbar **▶** (pause/stop beside it); the scene is snapshotted, so stopping restores it |
+| Undo / redo | Toolbar `↶ ↷` (drag gestures are merged into one step) |
+| Save | Toolbar save, or menu → Save Scene |
+| Build / export | Toolbar menu → **Build & Run** → export folder or `.pix2d.zip` game package |
+
+Layout is adaptive: tablets get the scene view and a docked side panel; phones get the scene view plus a
+tabbed panel (Hierarchy / Project / Inspector / Console) and a status bar with live counters.
+
+---
+
+## 3. Engine capabilities
+
+### Rendering (OpenGL ES 3.0)
+- Batched sprite renderer with a single dynamic VBO, index buffer and atlas-friendly UV rects.
+- `SpriteRenderer` (tiled, flip, pivot, colour tint, sorting layer/order), `ShapeRenderer`
+  (rect, circle, capsule, polygon, outlined), `Tilemap`, `WorldText`.
+- Orthographic `Camera` with follow, lerp, bounds clamping, zoom and screen↔world transforms.
+- **2D lighting**: `Light2D` (point, spot, directional, ambient) with additive layered falloff discs and an
+  ambient multiply pass — no offscreen framebuffers needed.
+- Line renderer used by the editor for gizmos, grid, collider debug and marquee selection.
+- Grid, collider visualisation, FPS overlay, `RENDERMODE_WHEN_DIRTY` in the editor for battery life.
+
+### ECS & scenes
+- `Entity` with parent/child hierarchy, tags, layers, active state, component dictionary.
+- Components: `Transform`, `SpriteRenderer`, `ShapeRenderer`, `CameraComponent`, `RigidBody2D`,
+  `BoxCollider2D`, `CircleCollider2D`, `PolygonCollider2D`, `Animator`, `AudioSource`, `ParticleSystem`,
+  `Tilemap`, `Light2D`, `Canvas`, `RectTransform`, `ScriptHolder`, `ScriptComponent`, `PrefabInstance`,
+  `TriggerArea`, `DamageSource`, `WorldText`, `SpriteEffects`.
+- Scenes are human-readable JSON (`format 2`), diffable, and round-trip every component.
+- `World` owns systems, gravity, deferred destruction and `instantiate` for prefab cloning.
+
+### Physics
+- Semi-implicit Euler integration with gravity scale, drag, mass, bounciness and friction.
+- Box, circle and polygon colliders; layer filtering, triggers, contact callbacks, raycasts and overlaps.
+- Fixed timestep accumulator (default 60 Hz) decoupled from rendering.
+
+### Audio
+- `SoundPool` SFX pool + `MediaPlayer` music stream, master/music/sfx volume, player lifecycle
+  (`MusicPlayer` / `SfxPlayer`), procedural tone and noise generators for prototyping.
+- Audio clips load from project WAV files (temp-file backed, so SoundPool can stream them).
+
+### Input
+- Touch: taps, drags, multi-touch, pinch; virtual gamepad with analog stick, D-pad and buttons for the player.
+- Keyboard/gamepad mapping surface for devices with controllers.
+
+### Scripting
+- `GameScript` lifecycle (`onStart`, `onUpdate`, `onFixedUpdate`, `onDestroy`, collisions, triggers).
+- `ScriptRegistry` of built-in behaviours (player controller, platformer motor, health, enemy AI, pickups,
+  camera follow, rotator, shooter, spawner, UI binder…), each editable from the inspector.
+- `ScriptComponent` for named binding + exposed variables persisted in the scene file.
+- Timers, tweens, coroutines-style waits, and per-entity component queries.
+
+### Animation
+- `AnimationClip` from sprite-sheet grids or texture lists, per-frame duration, looping, framerate.
+- `Animator` component with speed, loop, update mode, parameters and finished callbacks.
+- `Tween` engine with 20+ easing curves (`MathUtils` easing), plus `TweenSequence`.
+- Clips are saved as `.anim` assets in the project and can be assigned from the Project tab.
+
+---
+
+## 4. Project format on disk
+
+```
+<ExternalFilesDir>/Projects/<ProjectName>/
+├── ProjectSettings.json     name, package id, start scene, resolution, physics, controls
+├── Scenes/<name>.scene      JSON scene graph (entities, components, tags, layers)
+├── Sprites/<name>.png       imported art
+├── Audio/<name>.wav         imported sound
+├── Prefabs/<name>.prefab    entity subtree, instantiable from the Project tab
+├── Animations/<name>.anim   sprite-sheet clip description
+└── Tilemaps/<name>.tilemap  tile data
+```
+
+Exports land in `Exports/`: a full project copy, or `<name>-<timestamp>.pix2d.zip` containing a
+`manifest.json` (engine version, package id, start scene, asset inventory) plus every project file.
+
+---
+
+## 5. Architecture notes
+
+- **`Engine`** is the single runtime singleton: `Engine.get(context)` → `Pix2DView.attachTo(engine)`.
+  It owns the renderer, camera, physics, audio, input, assets and script host, and exposes
+  `play()/pause()/stop()` with JSON scene snapshots so play mode never destroys the authored scene.
+- **Editor overlay bridge**: `engine.overlayDraw = { lines, camera -> … }` lets the Maker draw gizmos, grid
+  guides and selection outlines inside the same GL pass; `engine.selectedEntityId` drives the outline.
+- **`Time`** centralises delta/unscaled delta/time scale and `settle()` (which prevents the huge first delta
+  after an idle surface wakes up — critical for `RENDERMODE_WHEN_DIRTY`).
+- **No cross-module leaks**: `:editor` never depends on `:app`; the player is launched through
+  `RuntimeContract` (`component name + extras`), so engine/editor stay reusable libraries.
+- **Undo** is command-based (`CreateEntityCommand`, `DeleteEntityCommand`, `RenameEntityCommand`,
+  `TransformCommand`, `DragTransformCommand` with drag merging) and bounded to 100 entries.
+
+---
+
+## 6. What is included
+
+- Complete engine runtime (~7 k lines of Kotlin across 15 engine source files).
+- Complete Maker UI built without XML layouts: theme, toolbar, scene viewport, hierarchy, inspector
+  (all 20+ components), project browser, console, status bar, gizmos, undo.
+- Dashboard with project list, creation templates, engine feature sheet and player launcher.
+- Two templates that generate real, playable scenes (Platformer, Top Down).
+- Gradle wrapper, gitignore and this documentation.
+
+### Roadmap hooks already in place
+- `Light2D.castsShadows`, `Canvas` render/scale modes and `RectTransform` anchors for UI.
+- `SpriteEffects` material hooks for custom shaders.
+- `ScriptRegistry` for user script classes; `PrefabInstance` for nested prefab tracking.

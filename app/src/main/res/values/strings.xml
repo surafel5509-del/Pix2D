@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Pix2D</string>
+    <string name="app_tagline">2D Game Engine &amp; Maker</string>
+    <string name="open_editor">Open Maker</string>
+    <string name="play_game">Play</string>
+</resources>
