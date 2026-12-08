@@ -193,6 +193,12 @@ class EditorActivity : AppCompatActivity() {
         }
     }
 
+    /** The project currently open in the Maker, or null when showing the browser. */
+    fun openProjectOrNull(): Project? = if (this::project.isInitialized) project else null
+
+    /** Path of the scene currently open in the Maker, for hosts and tests. */
+    fun currentScenePath(): String? = currentScene?.filePath
+
     private fun buildEditorUi() {
         layout = EditorLayout(this, engine)
         setContentView(layout)

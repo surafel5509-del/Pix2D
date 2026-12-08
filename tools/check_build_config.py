@@ -353,13 +353,56 @@ def check_source_layout() -> None:
                 fail(f"{path.relative_to(ROOT)}: contains a Unicode replacement character (encoding damage)")
         ok(f"{module}: {len(sources)} Kotlin file(s) in the right source set")
 
-    # No Kotlin outside src/main/java (would silently not compile).
+    # No Kotlin outside a compiled source set. Unit tests live in src/test/java and
+    # are compiled by Gradle, so they are a legitimate source set too.
     for stray in ROOT.rglob("*.kt"):
         parts = stray.relative_to(ROOT).parts
+        relative = "/".join(parts)
+        in_main = "src/main/java" in relative
+        in_test = "src/test/java" in relative
         if parts[0] not in MODULES and parts[0] != "tools":
             fail(f"stray Kotlin file outside a source set: {stray.relative_to(ROOT)}")
-        elif parts[0] in MODULES and "src/main/java" not in "/".join(parts):
-            fail(f"stray Kotlin file outside src/main/java: {stray.relative_to(ROOT)}")
+        elif parts[0] in MODULES and not (in_main or in_test):
+            fail(f"stray Kotlin file outside src/main/java or src/test/java: {stray.relative_to(ROOT)}")
+    for module in MODULES:
+        tests = sorted((module_dir(module) / "src" / "test" / "java").rglob("*.kt")) \
+            if (module_dir(module) / "src" / "test" / "java").is_dir() else []
+        if tests:
+            ok(f"{module}: {len(tests)} unit test file(s)")
+
+
+APP_FLOW_TEST = Path("app") / "src" / "test" / "java" / "com" / "pix2d" / "app" / "ProjectFlowTest.kt"
+
+
+def check_app_flow_tests() -> None:
+    """
+    The "create a project, open the Maker" flow is the one that crashed on device
+    and the one CI used to skip. Keep it covered: the Robolectric test must exist,
+    run the dashboard, create a project through the real code path, and start the
+    Maker on it.
+    """
+    path = ROOT / APP_FLOW_TEST
+    if not path.is_file():
+        fail(f"{APP_FLOW_TEST} is missing; the app flow would be untested")
+        return
+    text = read(path)
+    expected = [
+        ("dashboard launch", "MainActivity::class.java"),
+        ("project creation", "Project.create("),
+        ("Maker launch", "EditorActivity::class.java"),
+        ("scene validation", "ProjectStore.validate("),
+    ]
+    for label, needle in expected:
+        if needle not in text:
+            fail(f"{APP_FLOW_TEST} no longer covers {label} ({needle})")
+
+    gradle = read(ROOT / "app" / "build.gradle.kts")
+    if "org.robolectric:robolectric" not in gradle:
+        fail("app/build.gradle.kts has no Robolectric dependency; the flow test cannot run")
+    if "isIncludeAndroidResources = true" not in gradle:
+        fail("app/build.gradle.kts must enable isIncludeAndroidResources for the flow test")
+
+    ok("app flow test covers dashboard -> create project -> open Maker")
 
 
 def check_bench_coverage() -> None:
@@ -447,7 +490,7 @@ def check_ci_workflow() -> None:
 
     # Every job the build needs must exist, and the artifact name is what the
     # README tells users to download.
-    for job in ("verify:", "build:"):
+    for job in ("verify:", "unit-tests:", "build:"):
         if not re.search(rf"^  {job}", text, re.MULTILINE):
             fail(f"{WORKFLOW} is missing the {job.rstrip(':')} job")
     if "name: Pix2D-debug-apk" not in text:
@@ -456,6 +499,8 @@ def check_ci_workflow() -> None:
         fail(f"{WORKFLOW} does not run the engine bench before building")
     if "tools/check_build_config.py" not in text:
         fail(f"{WORKFLOW} does not run the build-config check before building")
+    if ":app:testDebugUnitTest" not in text:
+        fail(f"{WORKFLOW} never runs the app flow tests (:app:testDebugUnitTest)")
 
     ok(f"CI workflow builds, verifies and publishes the APK")
 
@@ -472,6 +517,7 @@ def main() -> int:
     check_source_layout()
     check_manifest_permissions()
     check_bench_coverage()
+    check_app_flow_tests()
     check_ci_workflow()
 
     print(f"Pix2D build-config check — {len(notes)} passed, {len(problems)} problem(s)")
