@@ -8,6 +8,10 @@ Open the app, create a project from a template (or from nothing), build a scene 
 inspector, paint tilemaps, drop in sprites, save prefabs, add animation clips, press **▶ Play**, and export a
 shippable game package — all on device.
 
+> **Just want the app?** Every push builds a downloadable APK on GitHub Actions:
+> **Actions → Build APK → latest green run → Artifacts → `Pix2D-debug-apk`**.
+> No Android SDK needed locally — see [§9](#9-ci-prebuilt-apk).
+
 ```
 Pix2D/
 ├── engine/    :engine  — the runtime: GLES 3.0 renderer, ECS, physics, audio, input, scripting, scenes
@@ -22,6 +26,7 @@ Pix2D/
 | Modules | `:engine` (library) · `:editor` (library) · `:app` (application) |
 | SDK | compileSdk/targetSdk 34 · minSdk 26 · Java 17 |
 | Build | Gradle 8.2 + AGP 8.2.2 (wrapper included) |
+| CI | GitHub Actions — verifies, builds and publishes the APK (`Pix2D-debug-apk`) |
 
 ---
 
@@ -231,7 +236,8 @@ The debug APK is signed with the standard Android debug keystore, so it installs
 device (minSdk 26, OpenGL ES 3.0) — no Gradle, JDK or SDK on your side. Each run also
 writes the file name, size and SHA-256 to its job summary.
 
-Pipeline (three jobs):
+Pipeline (three jobs, all on current action versions — `setup-android@v4` installs
+`platforms;android-34` and `build-tools;34.0.0` directly):
 
 | Job | Runs on | What it does |
 |---|---|---|
