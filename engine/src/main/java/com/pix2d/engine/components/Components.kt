@@ -74,10 +74,14 @@ data class Sprite(
     var uvRect: Rect = Rect(0f, 0f, 1f, 1f),
     var sortingLayer: Int = 0,
     var orderInLayer: Int = 0,
-    var tiled: Boolean = false
+    var tiled: Boolean = false,
+    /** Explicit size in world units; when zero the size is derived from the texture. */
+    var size: Vec2 = Vec2.ZERO
 ) {
-    val widthInUnits: Float get() = (texture?.width ?: 100) * (uvRect.width) / pixelsPerUnit
-    val heightInUnits: Float get() = (texture?.height ?: 100) * (uvRect.height) / pixelsPerUnit
+    val widthInUnits: Float
+        get() = (if (size.x > 0f) size.x * pixelsPerUnit else (texture?.width ?: 100).toFloat() * uvRect.width) / pixelsPerUnit
+    val heightInUnits: Float
+        get() = (if (size.y > 0f) size.y * pixelsPerUnit else (texture?.height ?: 100).toFloat() * uvRect.height) / pixelsPerUnit
 }
 
 class SpriteRenderer : Component() {

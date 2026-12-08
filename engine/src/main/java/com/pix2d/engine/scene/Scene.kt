@@ -14,6 +14,7 @@ import com.pix2d.engine.components.RectTransform
 import com.pix2d.engine.components.RigidBody2D
 import com.pix2d.engine.components.ScriptComponent
 import com.pix2d.engine.components.ShapeRenderer
+import com.pix2d.engine.components.Sprite
 import com.pix2d.engine.components.SpriteRenderer
 import com.pix2d.engine.components.Tilemap
 import com.pix2d.engine.components.Transform
@@ -61,12 +62,30 @@ class Scene(var name: String = "Untitled Scene") {
     fun createEntity(entityName: String, position: Vec2): Entity =
         createEntity(entityName).also { it.transform.position = position.copyVec() }
 
+    /**
+     * A sprite that is visible without any setup.
+     *
+     * A renderer with a null sprite draws nothing, so "Add > Sprite" used to add an
+     * object you could only see through the selection outline. It now gets the
+     * engine's built-in sprite, which is replaced the moment a texture is assigned
+     * (and which renders as a plain quad if no art is loaded at all).
+     */
     fun createSprite(name: String, position: Vec2 = Vec2.ZERO, size: Vec2 = Vec2.ONE): Entity {
         val entity = createEntity(name, position)
         val renderer = entity.addComponent<SpriteRenderer>()
         renderer.size = size
+        renderer.sprite = defaultSprite()
         return entity
     }
+
+    /**
+     * Built-in placeholder sprite. The texture is resolved lazily by the host
+     * (see [Engine.render]) because GL objects only exist on the render thread.
+     */
+    fun defaultSprite(): Sprite = Sprite(
+        texturePath = DEFAULT_SPRITE_PATH,
+        size = Vec2(1f, 1f)
+    ).also { it.pixelsPerUnit = 16f }
 
     fun createCamera(name: String = "Main Camera", position: Vec2 = Vec2.ZERO): Entity {
         val entity = createEntity(name, position)
@@ -469,6 +488,9 @@ class Scene(var name: String = "Untitled Scene") {
 
     companion object {
         const val FORMAT_VERSION = 2
+
+        /** Engine-provided placeholder texture, created on demand by the asset manager. */
+        const val DEFAULT_SPRITE_PATH = "__default_sprite"
 
         fun fromJson(json: JSONObject): Scene {
             val scene = Scene(json.optString("name", "Untitled Scene"))

@@ -579,6 +579,8 @@ class Engine private constructor(val context: Context) {
             spriteBatch.draw(sprite.texture, matrix, sprite.color, sprite.uvRect, sprite.flipX, sprite.flipY)
         } else if (sprite?.texturePath?.isNotBlank() == true) {
             val texture = assets.getOrCreateTexture(sprite.texturePath)
+            // Cache the resolved texture so a missing/re-imported texture does not
+            // re-hit the file system every frame.
             sprite.texture = texture
             spriteBatch.draw(texture, matrix, sprite.color, sprite.uvRect, sprite.flipX, sprite.flipY)
         } else {

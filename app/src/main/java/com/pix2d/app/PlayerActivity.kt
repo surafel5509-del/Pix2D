@@ -40,8 +40,8 @@ class PlayerActivity : AppCompatActivity() {
         engine.isEditorMode = false
         engine.settings = project.settings
         engine.assets.setProjectRoot(project.root)
-        engine.assets.preloadProjectTextures()
-        engine.assets.preloadProjectAudio()
+        // Textures are GL objects: they are created after attachTo, on the render
+        // thread, not here on the main thread.
 
         val scene = project.loadScene(project.settings.startScene)
             ?: project.sceneFiles().firstOrNull()?.let { project.loadScene(it.relativePath) }
@@ -80,6 +80,12 @@ class PlayerActivity : AppCompatActivity() {
         setContentView(container)
         view.attachTo(engine)
         scene?.let { engine.setScene(it) }
+        view.queueEvent {
+            runCatching {
+                engine.assets.preloadProjectTextures()
+                engine.assets.preloadProjectAudio()
+            }
+        }
 
         com.pix2d.engine.input.VirtualControlLayout.configure(
             resources.displayMetrics.widthPixels.toFloat(),

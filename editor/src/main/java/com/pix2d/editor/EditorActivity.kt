@@ -176,8 +176,14 @@ class EditorActivity : AppCompatActivity() {
 
         buildEditorUi()
         loadScene(scene)
-        engine.assets.preloadProjectTextures()
-        engine.assets.preloadProjectAudio()
+        // Preloading happens on the GL thread, where textures belong. Doing it here
+        // (main thread) touches GL before the surface exists and can kill the app.
+        layout.viewport.queueEvent {
+            runCatching { engine.assets.preloadProjectTextures() }
+                .onFailure { Log.e(TAG, "Texture preload failed", it) }
+            runCatching { engine.assets.preloadProjectAudio() }
+                .onFailure { Log.e(TAG, "Audio preload failed", it) }
+        }
 
         layout.log("Project opened: ${proj.name}")
         layout.log("Scene: ${scene.filePath.ifBlank { scene.name }}  (${scene.world.entityCount()} entities)")

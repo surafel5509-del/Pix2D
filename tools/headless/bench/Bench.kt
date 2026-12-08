@@ -60,6 +60,7 @@ fun main() {
     testTemplates()
     testFrameResilience()
     testProjectFolders()
+    testAuthoringVisibility()
 
     println("\n" + "=".repeat(64))
     println("PASSED $passed   FAILED $failed")
@@ -940,4 +941,50 @@ private fun testProjectFolders() {
     } finally {
         temp.deleteRecursively()
     }
+}
+
+// ---------------------------------------------------- authoring visibility
+
+/**
+ * Objects the Maker creates must be visible without extra setup. A renderer with a
+ * null sprite draws nothing, which used to make "Add > Sprite" look like the editor
+ * had done nothing — one of the ways the app appeared broken.
+ */
+private fun testAuthoringVisibility() {
+    group("Authoring: new objects are visible, placeholder sprites resolve")
+
+    val scene = Scene("Authoring")
+    val sprite = scene.createSprite("Sprite", Vec2.ZERO, Vec2(1f, 1f))
+    val renderer = sprite.getComponent<SpriteRenderer>()
+    check("createSprite attaches a renderer", renderer != null)
+    check("new sprite has a placeholder sprite", renderer?.sprite != null, "sprite=${renderer?.sprite}")
+    check("placeholder points at the engine texture",
+        renderer?.sprite?.texturePath == Scene.DEFAULT_SPRITE_PATH, "${renderer?.sprite?.texturePath}")
+    check("placeholder has a real size", renderer?.getEffectiveSize()?.x ?: 0f > 0f,
+        "${renderer?.getEffectiveSize()}")
+
+    // Size drives the drawn quad: an explicit size wins over texture-derived size.
+    val placeholder = Scene("Sizing").defaultSprite()
+    check("placeholder size is one unit", placeholder.widthInUnits == 1f, "${placeholder.widthInUnits}")
+    check("placeholder height is one unit", placeholder.heightInUnits == 1f, "${placeholder.heightInUnits}")
+
+    val sized = com.pix2d.engine.components.Sprite().apply { size = Vec2(3f, 2f) }
+    check("explicit size wins for width", sized.widthInUnits == 3f, "${sized.widthInUnits}")
+    check("explicit size wins for height", sized.heightInUnits == 2f, "${sized.heightInUnits}")
+
+    // Every object type the hierarchy can create has something to draw.
+    val camera = scene.createCamera("Camera")
+    check("camera has a camera component", camera.getComponent<com.pix2d.engine.components.CameraComponent>() != null)
+    val body = scene.createPhysicsBody("Crate", Vec2(1f, 1f), Vec2(1f, 1f))
+    check("physics body has a visible collider",
+        body.getComponent<BoxCollider2D>() != null || body.getComponent<SpriteRenderer>() != null)
+    val text = scene.createText("Label", "Hi", Vec2.ZERO)
+    check("text object has content", text.getComponent<com.pix2d.engine.components.WorldText>()?.text == "Hi")
+
+    // A placeholder survives the JSON round trip the project format uses.
+    val restored = Scene.fromJson(scene.toJson())
+    val restoredSprite = restored.world.entities.firstOrNull { it.name == "Sprite" }
+    check("placeholder survives save/load",
+        restoredSprite?.getComponent<SpriteRenderer>()?.sprite?.texturePath == Scene.DEFAULT_SPRITE_PATH,
+        "${restoredSprite?.getComponent<SpriteRenderer>()?.sprite?.texturePath}")
 }

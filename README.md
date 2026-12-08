@@ -164,7 +164,7 @@ KOTLIN_LIBS=/path/to/kotlin/lib JAVA=java ./tools/headless/run.sh
 ```
 
 It compiles the device-independent engine layers (`math`, `ecs`, `physics`, `scene`,
-`animation`, `scripting`, plus the project store that "New Project" uses) against small JVM stubs and runs **236 behaviour checks**:
+`animation`, `scripting`, plus the project store that "New Project" uses) against small JVM stubs and runs **248 behaviour checks**:
 vector/rect math, easing curves and RNG ranges, component lifecycle and hierarchy,
 gravity + resting contacts + triggers + raycasts + overlap queries, full scene JSON round
 trips (including a double round trip for stability), prefab subtree serialization and
@@ -208,6 +208,12 @@ folders are removed, duplication copies content, and an unwritable target fails 
 
 The dashboard shows a tappable "recovered from an error" banner (and an **Error log** entry in
 the feature sheet) so a failure is visible instead of silent.
+
+Two further authoring bugs found while hardening this were also fixed: project assets were
+preloaded on the main thread (textures are GL objects and must be created after the surface
+exists — now queued on the render thread in both the Maker and the player), and *Add → Sprite*
+created an object with no sprite at all, so it drew nothing until art was assigned. New
+sprites now carry the engine's built-in placeholder sprite, which also survives save/load.
 
 ## 7. Starter content
 
@@ -262,7 +268,7 @@ Pipeline (three jobs, all on current action versions — `setup-android@v4` inst
 
 | Job | Runs on | What it does |
 |---|---|---|
-| **Verify engine** | every push, PR, manual run | Installs the pinned Kotlin compiler (matching the version AGP builds with, asserted), runs the 236-check headless bench, then `tools/check_build_config.py` |
+| **Verify engine** | every push, PR, manual run | Installs the pinned Kotlin compiler (matching the version AGP builds with, asserted), runs the 248-check headless bench, then `tools/check_build_config.py` |
 | **Assemble debug APK** | after *Verify* | JDK 17 + Android SDK 34, `./gradlew :app:assembleDebug`, validates the APK with `aapt2` (package id, launcher activity), uploads `Pix2D-debug-apk` |
 | **Assemble release APK** | pushes of `v*` tags only | `:app:assembleRelease` → `Pix2D-release-apk` |
 
