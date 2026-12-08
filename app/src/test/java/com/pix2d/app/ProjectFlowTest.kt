@@ -72,7 +72,9 @@ class ProjectFlowTest {
         created.add(project.root)
 
         assertEquals(
-            "creation was not degraded (root=${project.root}, files=${project.root.walkTopDown().toList()})",
+            "creation was not degraded " +
+                "(files=${project.root.walkTopDown().filter { it.isFile }" +
+                ".map { it.relativeTo(project.root).path }.toList()})",
             null, project.lastError
         )
         assertTrue("settings file written", File(project.root, "ProjectSettings.json").isFile)
