@@ -97,7 +97,7 @@ class PhysicsWorld(private val world: World) {
     }
 
     private fun integrateBodies(dt: Float) {
-        for (entity in world.entities) {
+        for (entity in world.entities.toList()) {
             if (!entity.isActiveInHierarchy()) continue
             val body = entity.getComponent<RigidBody2D>() ?: continue
             if (!body.enabled || !body.isDynamic) continue
@@ -120,7 +120,7 @@ class PhysicsWorld(private val world: World) {
 
     private fun collectColliders(): List<ColliderEntry> {
         val list = ArrayList<ColliderEntry>(world.entities.size)
-        for (e in world.entities) {
+        for (e in world.entities.toList()) {
             if (!e.isActiveInHierarchy()) continue
             val c = getCollider(e) ?: continue
             if (!c.enabled) continue

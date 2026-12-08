@@ -54,6 +54,7 @@ fun main() {
     testAnimation()
     testScripting()
     testScenesAndTemplates()
+    testMutationSafety()
 
     println("\n" + "=".repeat(64))
     println("PASSED $passed   FAILED $failed")
@@ -475,6 +476,115 @@ private class TimedScript : com.pix2d.engine.scripting.GameScript() {
 
 private class AnimationScript : com.pix2d.engine.scripting.GameScript()
 
+
+// -------------------------------------------------- mutation safety
+
+/**
+ * Components and systems legitimately spawn/destroy entities mid-frame
+ * (spawners, bullets, pickups). These reproduce the crashes that pattern used
+ * to cause: ConcurrentModificationException and double destruction.
+ */
+private fun testMutationSafety() {
+    group("Loop safety: spawning and destroying mid-frame")
+
+    val world = com.pix2d.engine.ecs.World("Mutation")
+
+    val spawner = world.createEntity("Spawner")
+    val spawnerRb = spawner.addComponent(RigidBody2D())
+    spawnerRb.bodyType = RigidBody2D.BodyType.KINEMATIC
+    spawner.addComponent(SpawnerComponent(world, 3))
+
+    var crashed: String? = null
+    try {
+        repeat(10) { world.update(1f / 60f) }
+    } catch (e: Throwable) {
+        crashed = e.toString()
+    }
+    check("spawning mid-update does not crash", crashed == null, crashed ?: "")
+    // World.update snapshots the entity list, so a spawner contributes one
+    // entity per frame instead of tripping over its own insertions.
+    check("spawner produced children", world.entities.count { it.name.startsWith("Bullet") } == 3,
+        "bullets=${world.entities.count { it.name.startsWith("Bullet") }}")
+
+    // Destroy during update, including a parent whose children must also go.
+    val doomedWorld = com.pix2d.engine.ecs.World("Doom")
+    repeat(5) { i ->
+        val e = doomedWorld.createEntity("Doomed$i")
+        e.addComponent(SelfDestructComponent())
+    }
+    crashed = null
+    try {
+        repeat(3) { doomedWorld.update(1f / 60f) }
+    } catch (e: Throwable) {
+        crashed = e.toString()
+    }
+    check("destroying mid-update does not crash", crashed == null, crashed ?: "")
+    check("every self-destructing entity removed", doomedWorld.entities.isEmpty(), "left=${doomedWorld.entities.size}")
+
+    // Parent destroyed with children queued alongside it must not double-destroy.
+    val treeWorld = com.pix2d.engine.ecs.World("Tree")
+    val parent = treeWorld.createEntity("Parent")
+    val childA = treeWorld.createEntity("ChildA")
+    val childB = treeWorld.createEntity("ChildB")
+    parent.addChild(childA)
+    parent.addChild(childB)
+    crashed = null
+    try {
+        treeWorld.destroyEntity(parent)
+        treeWorld.destroyEntity(childA)
+        treeWorld.destroyEntity(childB)
+        treeWorld.flushDestruction()
+    } catch (e: Throwable) {
+        crashed = e.toString()
+    }
+    check("destroying parent and children together is safe", crashed == null, crashed ?: "")
+    check("whole tree removed", treeWorld.entities.isEmpty(), "left=${treeWorld.entities.size}")
+
+    // A timer callback that schedules another timer must not corrupt the queue.
+    Engine.world = world
+    com.pix2d.engine.core.TimerQueue.clear()
+    var chainRuns = 0
+    fun chain() {
+        chainRuns++
+        if (chainRuns < 5) com.pix2d.engine.core.Engine.scheduleTimer(0.01f) { chain() }
+    }
+    com.pix2d.engine.core.Engine.scheduleTimer(0.01f) { chain() }
+    crashed = null
+    try {
+        repeat(20) { com.pix2d.engine.core.TimerQueue.tick(1f / 60f) }
+    } catch (e: Throwable) {
+        crashed = e.toString()
+    }
+    check("timer callbacks may schedule timers", crashed == null, crashed ?: "")
+    check("timer chain completed", chainRuns == 5, "runs=$chainRuns")
+    check("timer queue drained", com.pix2d.engine.core.TimerQueue.count() == 0, "left=${com.pix2d.engine.core.TimerQueue.count()}")
+    Engine.world = null
+}
+
+private class SpawnerComponent(
+    private val world: com.pix2d.engine.ecs.World,
+    private val maxSpawns: Int
+) : com.pix2d.engine.ecs.Component() {
+    private var spawned = 0
+    override fun update(dt: Float) {
+        if (spawned >= maxSpawns) return
+        spawned++
+        val bullet = world.createEntity("Bullet$spawned")
+        bullet.transform.position = Vec2(spawned.toFloat(), 0f)
+        bullet.addComponent(BoxCollider2D()).size = Vec2(0.2f, 0.2f)
+    }
+}
+
+private class SelfDestructComponent : com.pix2d.engine.ecs.Component() {
+    private var age = 0f
+    override fun update(dt: Float) {
+        age += dt
+        if (age > 0.02f) entity?.let { owner ->
+            // Route through the owning world so destruction stays deferred.
+            owner.destroy()
+        }
+    }
+}
 
 // ------------------------------------------------- templates + hierarchy
 

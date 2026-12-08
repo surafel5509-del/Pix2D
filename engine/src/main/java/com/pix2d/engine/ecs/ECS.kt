@@ -29,6 +29,19 @@ class Entity(val id: Int, var name: String = "Entity_$id") {
     var parent: Entity? = null
     val children: MutableList<Entity> = mutableListOf()
 
+    /** World that owns this entity, used for frame-deferred destruction. */
+    var world: World? = null
+        internal set
+
+    /**
+     * Queues this entity for destruction at the end of the current frame.
+     * Safe to call from component/script update loops (unlike immediate removal).
+     */
+    fun destroy() {
+        val owner = world
+        if (owner != null) owner.destroyEntity(this) else EntityManager.destroy(this)
+    }
+
     /** Stable unique id of the transform this entity owns (created on demand). */
     val transform: Transform get() = getComponent() ?: addComponent()
 
@@ -166,6 +179,7 @@ class World(var sceneName: String = "Untitled") {
 
     fun addEntity(e: Entity) {
         if (!entities.contains(e)) {
+            e.world = this
             entities.add(e)
             EntityManager.register(e)
         }
@@ -206,20 +220,28 @@ class World(var sceneName: String = "Untitled") {
     fun destroyImmediate(e: Entity) {
         e.children.toList().forEach { destroyImmediate(it) }
         entities.remove(e)
+        e.world = null
         EntityManager.destroy(e)
     }
 
     fun flushDestruction() {
         if (pendingRemoval.isEmpty()) return
-        pendingRemoval.forEach { destroyImmediate(it) }
+        val batch = pendingRemoval.toList()
         pendingRemoval.clear()
+        for (entity in batch) {
+            // A destroyed parent may already have taken the children with it.
+            if (entities.contains(entity)) destroyImmediate(entity)
+        }
     }
 
     fun addSystem(s: System) { systems.add(s); systems.sortBy { it.order }; s.onStart(this) }
     fun removeSystem(s: System) { systems.remove(s); s.onDestroy() }
 
+    // Every loop below snapshots the entity list: components and systems are
+    // allowed to spawn or destroy entities mid-frame (spawners, bullets, deaths),
+    // which would otherwise mutate the list being iterated.
     fun update(dt: Float) {
-        for (e in entities) {
+        for (e in entities.toList()) {
             if (!e.isActiveInHierarchy()) continue
             for (c in e.getAllComponents()) if (c.enabled) c.update(dt)
         }
@@ -228,7 +250,7 @@ class World(var sceneName: String = "Untitled") {
     }
 
     fun fixedUpdate(dt: Float) {
-        for (e in entities) {
+        for (e in entities.toList()) {
             if (!e.isActiveInHierarchy()) continue
             for (c in e.getAllComponents()) if (c.enabled) c.fixedUpdate(dt)
         }
@@ -236,7 +258,7 @@ class World(var sceneName: String = "Untitled") {
     }
 
     fun lateUpdate(dt: Float) {
-        for (e in entities) {
+        for (e in entities.toList()) {
             if (!e.isActiveInHierarchy()) continue
             for (c in e.getAllComponents()) if (c.enabled) c.lateUpdate(dt)
         }

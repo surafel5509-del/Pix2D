@@ -71,11 +71,11 @@ abstract class GameScript {
     fun findEntitiesWithTag(tag: String, maxResults: Int): List<Entity> =
         (Engine.world?.findByTag(tag) ?: emptyList()).take(maxResults)
 
-    fun destroyEntity(target: Entity) { Engine.world?.destroyEntity(target) }
+    fun destroyEntity(target: Entity) { target.destroy() }
     fun destroySelf(delay: Float = 0f) {
         val target = entity
-        if (delay <= 0f) Engine.world?.destroyEntity(target)
-        else Engine.scheduleTimer(delay) { Engine.world?.destroyEntity(target) }
+        if (delay <= 0f) target.destroy()
+        else Engine.scheduleTimer(delay) { target.destroy() }
     }
 
     fun instantiate(original: Entity, position: Vec2? = null): Entity? {
@@ -353,8 +353,8 @@ class HealthScript : GameScript() {
         onDeath?.invoke()
         if (destroyOnDeath) {
             val target = entity
-            if (destroyDelay <= 0f) Engine.world?.destroyEntity(target)
-            else Engine.scheduleTimer(destroyDelay) { Engine.world?.destroyEntity(target) }
+            if (destroyDelay <= 0f) target.destroy()
+            else Engine.scheduleTimer(destroyDelay) { target.destroy() }
         }
     }
 
@@ -408,7 +408,7 @@ class CoinScript : GameScript() {
 
     override fun onTriggerEnter2D(other: Entity) {
         Engine.audio?.playSfx("coin_pickup", 0.8f, 1.1f)
-        Engine.world?.destroyEntity(entity)
+        entity.destroy()
     }
 }
 
@@ -504,7 +504,7 @@ class DestroyAfterTimeScript : GameScript() {
     var lifetime: Float = 2f
     override fun onStart() {
         val target = entity
-        Engine.scheduleTimer(lifetime) { Engine.world?.destroyEntity(target) }
+        Engine.scheduleTimer(lifetime) { target.destroy() }
     }
 }
 

@@ -147,7 +147,28 @@ Exports land in `Exports/`: a full project copy, or `<name>-<timestamp>.pix2d.zi
 
 ---
 
-## 6. What is included
+## 6. Verification
+
+Engine logic is covered by a **headless test bench** that runs on a plain JVM — no device, no emulator:
+
+```bash
+KOTLIN_LIBS=/path/to/kotlin/lib JAVA=java ./tools/headless/run.sh
+```
+
+It compiles the device-independent engine layers (`math`, `ecs`, `physics`, `scene`,
+`animation`, `scripting`) against small JVM stubs and runs **140 behaviour checks**:
+vector/rect math, easing curves and RNG ranges, component lifecycle and hierarchy,
+gravity + resting contacts + triggers + raycasts + overlap queries, full scene JSON round
+trips (including a double round trip for stability), prefab subtree serialization and
+instantiation, clip sampling and tween completion, health/damage/invulnerability,
+script holders and timers, and mid-frame spawn/destroy safety.
+
+The harness found and fixed three real defects: entities could reach `update` without a
+`Transform`, `Scene.fromJson` added a duplicate Transform and populated ids past its own
+early-`continue`, and several engine loops iterated live entity lists that components were
+allowed to mutate (now snapshotted, with new regression tests).
+
+## 7. What is included
 
 - Complete engine runtime (~7 k lines of Kotlin across 15 engine source files).
 - Complete Maker UI built without XML layouts: theme, toolbar, scene viewport, hierarchy, inspector

@@ -243,7 +243,8 @@ class Engine private constructor(val context: Context) {
     fun togglePlay() { if (isPlaying) stop() else play() }
 
     private fun worldStartScripts(world: World) {
-        for (entity in world.entities) {
+        // Scripts may instantiate entities from onCreate/onStart, so iterate a copy.
+        for (entity in world.entities.toList()) {
             for (component in entity.getAllComponents()) {
                 if (component is ScriptHolder && component.enabled) {
                     component.script.entity = entity
@@ -251,7 +252,7 @@ class Engine private constructor(val context: Context) {
                 }
             }
         }
-        for (entity in world.entities) {
+        for (entity in world.entities.toList()) {
             for (component in entity.getAllComponents()) {
                 if (component is ScriptHolder && component.enabled) {
                     component.script.onStart()
@@ -352,7 +353,7 @@ class Engine private constructor(val context: Context) {
 
     private fun updateScripts(delta: Float) {
         val world = scene?.world ?: return
-        for (entity in world.entities) {
+        for (entity in world.entities.toList()) {
             if (!entity.isActiveInHierarchy()) continue
             for (component in entity.getAllComponents()) {
                 if (component is ScriptHolder && component.enabled) {
@@ -367,22 +368,22 @@ class Engine private constructor(val context: Context) {
 
     private fun updateTimers(delta: Float) {
         if (pendingTimers.isEmpty()) return
-        val iterator = pendingTimers.iterator()
-        while (iterator.hasNext()) {
-            val timer = iterator.next()
-            val entry = TimerEntry(timer.remaining - delta, timer.callback)
-            if (entry.remaining <= 0f) {
-                iterator.remove()
-                runCatching { timer.callback() }.onFailure { reportError(it.message ?: "Timer failed") }
-            } else {
-                pendingTimers[pendingTimers.indexOf(timer)] = entry
-            }
+        // Count down first, then fire. Callbacks routinely schedule new timers or
+        // destroy entities, so nothing may be mutated while the list is scanned.
+        val due = ArrayList<() -> Unit>(2)
+        val survivors = ArrayList<TimerEntry>(pendingTimers.size)
+        for (timer in pendingTimers) {
+            val remaining = timer.remaining - delta
+            if (remaining <= 0f) due.add(timer.callback) else survivors.add(TimerEntry(remaining, timer.callback))
         }
+        pendingTimers.clear()
+        pendingTimers.addAll(survivors)
+        for (callback in due) runCatching { callback() }.onFailure { reportError(it.message ?: "Timer failed") }
     }
 
     private fun updateAudioSources() {
         val world = scene?.world ?: return
-        for (entity in world.entities) {
+        for (entity in world.entities.toList()) {
             for (component in entity.getAllComponents()) {
                 if (component is AudioSource && component.enabled && component.clipName.isNotBlank()) {
                     if (component.isPlaying && !component.playOnAwake) {
