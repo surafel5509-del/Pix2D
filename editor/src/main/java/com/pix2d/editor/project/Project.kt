@@ -388,16 +388,21 @@ class Project(
                 item != null && com.pix2d.engine.assets.AssetLibrary.install(ctx, root, item) != null
             }
         }
+        // ProjectStore writes ProjectSettings.json (named after the folder) and is
+        // the single owner of the project-folder layout, so the settings object this
+        // Maker instance holds is replaced by what actually landed on disk.
         val result = com.pix2d.engine.project.ProjectStore.create(
-            root, settings.projectName, kind, installAssets
+            root, root.name, kind, installAssets
         )
-        // Smart casts do not cross module boundaries for library properties.
+        // Re-read rather than mutate: the settings on disk are the source of truth
+        // (the folder name is the project name, and ProjectStore owned the layout).
+        val stored = com.pix2d.engine.project.ProjectSettings()
+        if (stored.load(settingsFile)) settings = stored
         val writtenScene = result.scenePath
         if (writtenScene != null) settings.startScene = writtenScene
         settings.orientation = com.pix2d.engine.project.ProjectSettings.Orientation.LANDSCAPE
         saveSettings()
-        if (!result.ok) lastError = result.warning ?: "Could not build the starter scene"
-        else if (result.warning != null) lastError = result.warning
+        lastError = result.warning
     }
 
     /** Reads the scene back and reports whether the project is actually openable. */

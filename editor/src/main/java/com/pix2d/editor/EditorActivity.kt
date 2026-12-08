@@ -77,6 +77,16 @@ class EditorActivity : AppCompatActivity() {
         engine = Engine.get(this)
         engine.isEditorMode = true
 
+        // Last line of defence for this screen: whatever happens below, the Maker
+        // opens (worst case into its project browser) instead of the process dying.
+        runCatching { startUp() }.onFailure {
+            Log.e(TAG, "Maker failed to start", it)
+            com.pix2d.editor.core.CrashGuard.record(this, "Maker startup", it)
+            runCatching { showProjectBrowser() }
+        }
+    }
+
+    private fun startUp() {
         val projectPath = intent.getStringExtra(EditorHost.EXTRA_PROJECT_PATH)
         val opened = if (projectPath != null) {
             runCatching { Project.open(File(projectPath)) }
@@ -135,21 +145,36 @@ class EditorActivity : AppCompatActivity() {
         setContentView(column)
     }
 
+    /**
+     * Window chrome only — deliberately unable to throw.
+     *
+     * Status-bar theming is cosmetic, but `window.insetsController` / `decorView` can
+     * throw on some OEM builds and on a window that is not attached yet (a null
+     * `mDecor`). Letting that propagate out of onCreate killed the editor before it
+     * drew a single frame, which the user saw as "Pix2D keeps stopping" right after
+     * creating a project. Every call here is guarded instead.
+     */
     private fun setupWindow() {
-        window.statusBarColor = Theme.BACKGROUND
-        window.navigationBarColor = Theme.BACKGROUND
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            window.insetsController?.setSystemBarsAppearance(
-                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS.inv(),
-                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-            )
-        } else {
-            @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility = 0
+        runCatching {
+            window.statusBarColor = Theme.BACKGROUND
+            window.navigationBarColor = Theme.BACKGROUND
         }
-        @Suppress("DEPRECATION")
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                window.insetsController?.setSystemBarsAppearance(
+                    WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS.inv(),
+                    WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                window.decorView.systemUiVisibility = 0
+            }
+        }
+        runCatching {
+            @Suppress("DEPRECATION")
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
     }
 
     // ============================================================ PROJECT
