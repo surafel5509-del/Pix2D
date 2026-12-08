@@ -17,7 +17,8 @@ class JSONArray : Iterable<Any?> {
         if (!value.isFinite()) throw JSONException("Forbidden numeric value: $value")
         list.add(value); return this
     }
-    fun put(value: Float): JSONArray = put(value.toDouble())
+    // No put(Float) overload on purpose: JSONArray appends, so a Float would bind
+    // to put(Any) and then fail the same way it does on device.
     fun put(value: String?): JSONArray { list.add(value); return this }
     fun put(value: JSONObject?): JSONArray { list.add(value); return this }
     fun put(value: JSONArray?): JSONArray { list.add(value); return this }

@@ -27,6 +27,7 @@ import com.pix2d.engine.ecs.Entity
 import com.pix2d.engine.ecs.World
 import com.pix2d.engine.math.Color
 import com.pix2d.engine.math.MathUtils
+import com.pix2d.engine.utils.JsonUtils
 import com.pix2d.engine.math.Rect
 import com.pix2d.engine.math.Vec2
 import org.json.JSONArray
@@ -278,7 +279,7 @@ class Scene(var name: String = "Untitled Scene") {
                 val t = JSONObject()
                 t.put("type", "Transform")
                 t.put("position", vec2ToJson(component.position))
-                t.put("rotation", component.rotation)
+                JsonUtils.jsonPut(t, "rotation", component.rotation)
                 t.put("scale", vec2ToJson(component.scale))
                 components.put(t)
             } else {
@@ -301,12 +302,17 @@ class Scene(var name: String = "Untitled Scene") {
                 val sprite = component.sprite
                 if (sprite != null) {
                     val s = JSONObject()
+                    // Explicit size is what makes the engine placeholder sprite draw at
+                    // the authored size; without it a reload would fall back to the
+                    // texture-derived size.
+                    JsonUtils.jsonPut(s, "size", sprite.size.x)
+                    JsonUtils.jsonPut(s, "sizeY", sprite.size.y)
                     s.put("texturePath", sprite.texturePath)
                     s.put("color", colorToJson(sprite.color))
                     s.put("flipX", sprite.flipX)
                     s.put("flipY", sprite.flipY)
                     s.put("pivot", vec2ToJson(sprite.pivot))
-                    s.put("pixelsPerUnit", sprite.pixelsPerUnit)
+                    JsonUtils.jsonPut(s, "pixelsPerUnit", sprite.pixelsPerUnit)
                     s.put("uvRect", rectToJson(sprite.uvRect))
                     s.put("sortingLayer", sprite.sortingLayer)
                     s.put("orderInLayer", sprite.orderInLayer)
@@ -321,17 +327,17 @@ class Scene(var name: String = "Untitled Scene") {
                 json.put("size", vec2ToJson(component.size))
                 json.put("color", colorToJson(component.color))
                 json.put("outline", component.outline)
-                json.put("outlineWidth", component.outlineWidth)
+                JsonUtils.jsonPut(json, "outlineWidth", component.outlineWidth)
             }
             is CameraComponent -> {
                 json.put("type", "CameraComponent")
                 json.put("enabled", component.enabled)
                 json.put("isMain", component.isMain)
-                json.put("orthographicSize", component.orthographicSize)
-                json.put("zoom", component.zoom)
+                JsonUtils.jsonPut(json, "orthographicSize", component.orthographicSize)
+                JsonUtils.jsonPut(json, "zoom", component.zoom)
                 json.put("backgroundColor", colorToJson(component.backgroundColor))
                 json.put("followTargetId", component.followTarget?.id ?: -1)
-                json.put("followLerp", component.followLerp)
+                JsonUtils.jsonPut(json, "followLerp", component.followLerp)
                 json.put("useBounds", component.useBounds)
                 component.bounds?.let { json.put("bounds", rectToJson(it)) }
             }
@@ -339,14 +345,14 @@ class Scene(var name: String = "Untitled Scene") {
                 json.put("type", "RigidBody2D")
                 json.put("enabled", component.enabled)
                 json.put("bodyType", component.bodyType.name)
-                json.put("mass", component.mass)
-                json.put("gravityScale", component.gravityScale)
-                json.put("linearDrag", component.linearDrag)
-                json.put("angularDrag", component.angularDrag)
+                JsonUtils.jsonPut(json, "mass", component.mass)
+                JsonUtils.jsonPut(json, "gravityScale", component.gravityScale)
+                JsonUtils.jsonPut(json, "linearDrag", component.linearDrag)
+                JsonUtils.jsonPut(json, "angularDrag", component.angularDrag)
                 json.put("useGravity", component.useGravity)
                 json.put("freezeRotation", component.freezeRotation)
-                json.put("bounciness", component.bounciness)
-                json.put("friction", component.friction)
+                JsonUtils.jsonPut(json, "bounciness", component.bounciness)
+                JsonUtils.jsonPut(json, "friction", component.friction)
             }
             is BoxCollider2D -> {
                 json.put("type", "BoxCollider2D")
@@ -358,7 +364,7 @@ class Scene(var name: String = "Untitled Scene") {
             is CircleCollider2D -> {
                 json.put("type", "CircleCollider2D")
                 json.put("enabled", component.enabled)
-                json.put("radius", component.radius)
+                JsonUtils.jsonPut(json, "radius", component.radius)
                 json.put("offset", vec2ToJson(component.offset))
                 json.put("isTrigger", component.isTrigger)
             }
@@ -374,16 +380,16 @@ class Scene(var name: String = "Untitled Scene") {
                 json.put("type", "ParticleSystem")
                 json.put("enabled", component.enabled)
                 json.put("maxParticles", component.maxParticles)
-                json.put("emissionRate", component.emissionRate)
-                json.put("lifetime", component.lifetime)
-                json.put("startSpeed", component.startSpeed)
-                json.put("startSize", component.startSize)
+                JsonUtils.jsonPut(json, "emissionRate", component.emissionRate)
+                JsonUtils.jsonPut(json, "lifetime", component.lifetime)
+                JsonUtils.jsonPut(json, "startSpeed", component.startSpeed)
+                JsonUtils.jsonPut(json, "startSize", component.startSize)
                 json.put("startColor", colorToJson(component.startColor))
                 json.put("endColor", colorToJson(component.endColor))
-                json.put("gravityModifier", component.gravityModifier)
+                JsonUtils.jsonPut(json, "gravityModifier", component.gravityModifier)
                 json.put("shape", component.shape.name)
-                json.put("spreadDegrees", component.spreadDegrees)
-                json.put("directionDegrees", component.directionDegrees)
+                JsonUtils.jsonPut(json, "spreadDegrees", component.spreadDegrees)
+                JsonUtils.jsonPut(json, "directionDegrees", component.directionDegrees)
             }
             is Tilemap -> {
                 json.put("type", "Tilemap")
@@ -401,18 +407,18 @@ class Scene(var name: String = "Untitled Scene") {
                 json.put("type", "Light2D")
                 json.put("enabled", component.enabled)
                 json.put("lightType", component.lightType.name)
-                json.put("intensity", component.intensity)
-                json.put("radius", component.radius)
+                JsonUtils.jsonPut(json, "intensity", component.intensity)
+                JsonUtils.jsonPut(json, "radius", component.radius)
                 json.put("color", colorToJson(component.color))
-                json.put("falloff", component.falloff)
-                json.put("direction", component.direction)
-                json.put("coneAngle", component.coneAngle)
+                JsonUtils.jsonPut(json, "falloff", component.falloff)
+                JsonUtils.jsonPut(json, "direction", component.direction)
+                JsonUtils.jsonPut(json, "coneAngle", component.coneAngle)
             }
             is Animator -> {
                 json.put("type", "Animator")
                 json.put("enabled", component.enabled)
                 json.put("controllerName", component.controllerName)
-                json.put("speed", component.speed)
+                JsonUtils.jsonPut(json, "speed", component.speed)
                 json.put("loop", component.loop)
                 json.put("clipNames", JSONArray(component.clips.keys.toList()))
             }
@@ -420,8 +426,8 @@ class Scene(var name: String = "Untitled Scene") {
                 json.put("type", "AudioSource")
                 json.put("enabled", component.enabled)
                 json.put("clipName", component.clipName)
-                json.put("volume", component.volume)
-                json.put("pitch", component.pitch)
+                JsonUtils.jsonPut(json, "volume", component.volume)
+                JsonUtils.jsonPut(json, "pitch", component.pitch)
                 json.put("loop", component.loop)
                 json.put("playOnAwake", component.playOnAwake)
             }
@@ -429,7 +435,7 @@ class Scene(var name: String = "Untitled Scene") {
                 json.put("type", "WorldText")
                 json.put("enabled", component.enabled)
                 json.put("text", component.text)
-                json.put("fontSize", component.fontSize)
+                JsonUtils.jsonPut(json, "fontSize", component.fontSize)
                 json.put("color", colorToJson(component.color))
                 json.put("alignment", component.alignment.name)
             }
@@ -471,7 +477,7 @@ class Scene(var name: String = "Untitled Scene") {
             is DamageSource -> {
                 json.put("type", "DamageSource")
                 json.put("enabled", component.enabled)
-                json.put("damage", component.damage)
+                JsonUtils.jsonPut(json, "damage", component.damage)
             }
             is PrefabInstance -> {
                 json.put("type", "PrefabInstance")
@@ -566,7 +572,7 @@ class Scene(var name: String = "Untitled Scene") {
                     val t = JSONObject()
                     t.put("type", "Transform")
                     t.put("position", vec2ToJson(component.position))
-                    t.put("rotation", component.rotation)
+                    JsonUtils.jsonPut(t, "rotation", component.rotation)
                     t.put("scale", vec2ToJson(component.scale))
                     components.put(t)
                 } else {
@@ -632,6 +638,10 @@ class Scene(var name: String = "Untitled Scene") {
                         sprite.sortingLayer = spriteJson.optInt("sortingLayer", 0)
                         sprite.orderInLayer = spriteJson.optInt("orderInLayer", 0)
                         sprite.tiled = spriteJson.optBoolean("tiled", false)
+                        sprite.size = Vec2(
+                            spriteJson.optDouble("size", 0.0).toFloat(),
+                            spriteJson.optDouble("sizeY", 0.0).toFloat()
+                        )
                         renderer.sprite = sprite
                     }
                 }

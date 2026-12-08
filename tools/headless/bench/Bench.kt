@@ -61,6 +61,7 @@ fun main() {
     testFrameResilience()
     testProjectFolders()
     testAuthoringVisibility()
+    testJsonCompatibility()
 
     println("\n" + "=".repeat(64))
     println("PASSED $passed   FAILED $failed")
@@ -987,4 +988,47 @@ private fun testAuthoringVisibility() {
     check("placeholder survives save/load",
         restoredSprite?.getComponent<SpriteRenderer>()?.sprite?.texturePath == Scene.DEFAULT_SPRITE_PATH,
         "${restoredSprite?.getComponent<SpriteRenderer>()?.sprite?.texturePath}")
+}
+
+// ------------------------------------------------- JSON API compatibility
+
+/**
+ * The engine compiles against the Maven org.json artifact (compileOnly) but runs
+ * against Android's implementation. The two differ: Android has no
+ * put(String, float), so a Float passed straight to put() compiles and then dies
+ * with NoSuchMethodError on device — which is what silently stopped scenes from
+ * being saved. These checks pin the rule: floats go through JsonUtils.
+ */
+private fun testJsonCompatibility() {
+    group("JSON: floats use the portable writer")
+
+    val json = org.json.JSONObject()
+    com.pix2d.engine.utils.JsonUtils.jsonPut(json, "speed", 1.5f)
+    check("float written through JsonUtils round trips",
+        json.optDouble("speed", -1.0) == 1.5, "${json.optDouble("speed", -1.0)}")
+
+    val scene = Scene("Json")
+    scene.createEntity("Thing").addComponent<com.pix2d.engine.components.Transform>().rotation = 33.5f
+    val encoded = scene.toJson().toString(2)
+    check("rotation survives scene serialization", encoded.contains("33.5"), encoded.take(120))
+
+    // A Float handed to put() must fail loudly in the bench, mirroring the device.
+    var failed = false
+    try {
+        org.json.JSONObject().put("bad", 0.5f)
+    } catch (t: Throwable) {
+        failed = true
+    }
+    check("a raw Float argument to put() is rejected", failed)
+
+    // A scene survives JSON twice without losing entities or drifting values.
+    val once = Scene.fromJson(JSONObject(scene.toJson().toString(2)))
+    val twice = Scene.fromJson(JSONObject(once.toJson().toString(2)))
+    check("two round trips keep every entity",
+        twice.world.entities.size == scene.world.entities.size,
+        "${twice.world.entities.size} vs ${scene.world.entities.size}")
+    check("two round trips keep rotations",
+        twice.world.entities.filter { it.hasComponent<com.pix2d.engine.components.Transform>() }
+            .map { it.getComponent<com.pix2d.engine.components.Transform>()!!.rotation }
+            .contains(33.5f))
 }

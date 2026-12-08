@@ -24,13 +24,22 @@ class JSONObject private constructor(private val map: LinkedHashMap<String, Any?
         map[key] = value
         return this
     }
-    fun put(key: String, value: Float): JSONObject = put(key, value.toDouble())
+    // Deliberately NOT an overload: Android's org.json.JSONObject has no
+    // put(String, float). Omitting it here makes a Float argument bind to
+    // put(String, Any) — which compiles and then throws, exactly like the device
+    // does — so the bench reproduces that bug class instead of hiding it.
+    fun putFloatForTestsOnly(key: String, value: Float): JSONObject = put(key, value.toDouble())
     fun put(key: String, value: String?): JSONObject { map[key] = value; return this }
     fun put(key: String, value: JSONObject?): JSONObject { map[key] = value; return this }
     fun put(key: String, value: JSONArray?): JSONObject { map[key] = value; return this }
     fun put(key: String, value: Any?): JSONObject {
+        // Android's org.json has no put(String, float) overload, so a Float argument
+        // lands here — and on device it becomes a NoSuchMethodError at runtime. Fail
+        // the same way here so the bench catches it instead of hiding it.
+        if (value is Float) {
+            throw NoSuchMethodError("org.json.JSONObject.put(java.lang.String, float)")
+        }
         if (value is Double) checkFinite(key, value)
-        if (value is Float) checkFinite(key, value.toDouble())
         map[key] = value
         return this
     }

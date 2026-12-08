@@ -122,6 +122,28 @@ object FileUtils {
 }
 
 object JsonUtils {
+    /**
+     * Android's org.json has put(String, int), (String, long), (String, boolean),
+     * (String, double), (String, Object) — but **no float overload**. Kotlin will
+     * happily bind a Float to the Maven `org.json:json` artifact's float overload at
+     * compile time (that artifact is compileOnly, for the JVM tests), and the device
+     * then fails at runtime with
+     *
+     *     NoSuchMethodError: org.json.JSONObject.put(java.lang.String, float)
+     *
+     * which silently broke scene saving: every project was written without its scene.
+     * All numeric writes therefore go through these helpers, which always land on the
+     * double overload for floats.
+     */
+    fun jsonPut(json: JSONObject, key: String, value: Float): JSONObject =
+        json.put(key, value.toDouble())
+
+    fun jsonPut(json: JSONObject, key: String, value: Double): JSONObject =
+        json.put(key, value)
+
+    /** Float form for containers that only expose [JSONArray.put]. */
+    fun num(value: Float): Double = value.toDouble()
+
     fun vec2ToJson(v: Vec2): JSONArray = JSONArray().put(v.x.toDouble()).put(v.y.toDouble())
     fun vec2FromJson(array: JSONArray?, fallback: Vec2 = Vec2.ZERO): Vec2 =
         if (array == null || array.length() < 2) fallback else Vec2(array.getDouble(0).toFloat(), array.getDouble(1).toFloat())
