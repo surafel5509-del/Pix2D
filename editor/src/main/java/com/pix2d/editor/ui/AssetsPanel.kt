@@ -31,6 +31,9 @@ class AssetsPanel(context: Context) : LinearLayout(context) {
     var onAssetRename: ((ProjectAsset, String) -> Unit)? = null
     var onAssetUse: ((ProjectAsset) -> Unit)? = null
     var onNewAnimation: (() -> Unit)? = null
+
+    /** Import one bundled library item into the open project. */
+    var onLibraryImport: ((com.pix2d.engine.assets.AssetLibrary.Item) -> Unit)? = null
     var onStatus: ((String) -> Unit)? = null
 
     private val content = LinearLayout(context)
@@ -272,7 +275,10 @@ class AssetsPanel(context: Context) : LinearLayout(context) {
     }
 
     private fun showImportMenu() {
-        val options = arrayOf("New Scene", "Import Sprite (PNG)", "Import Audio (WAV)", "New Animation Clip")
+        val options = arrayOf(
+            "New Scene", "Import Sprite (PNG)", "Import Audio (WAV)", "New Animation Clip",
+            "Browse Starter Library"
+        )
         android.app.AlertDialog.Builder(context)
             .setTitle("Create / Import")
             .setItems(options) { _, which ->
@@ -281,7 +287,29 @@ class AssetsPanel(context: Context) : LinearLayout(context) {
                     1 -> onImportSprite?.invoke()
                     2 -> onImportAudio?.invoke()
                     3 -> onNewAnimation?.invoke()
+                    4 -> showLibraryBrowser()
                 }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    /**
+     * Browses the art and sound bundled with Pix2D and imports the chosen item
+     * into this project, so a new game never starts completely empty.
+     */
+    private fun showLibraryBrowser() {
+        val library = com.pix2d.engine.assets.AssetLibrary
+        val entries = library.items
+        val labels = entries.map { item ->
+            val size = if (item.category == com.pix2d.engine.assets.AssetLibrary.Item.Category.SPRITE)
+                "  (${item.pixelWidth}x${item.pixelHeight})" else ""
+            "${item.category.label}  ·  ${item.displayName}$size"
+        }.toTypedArray()
+        android.app.AlertDialog.Builder(context)
+            .setTitle("Starter Library")
+            .setItems(labels) { _, which ->
+                onLibraryImport?.invoke(entries[which])
             }
             .setNegativeButton("Cancel", null)
             .show()

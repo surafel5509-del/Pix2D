@@ -284,6 +284,21 @@ class EditorActivity : AppCompatActivity() {
         layout.assets.onAssetRename = { asset, newName ->
             renameAsset(asset, newName)
         }
+        layout.assets.onLibraryImport = { item ->
+            val installed = com.pix2d.engine.assets.AssetLibrary.install(this, project.root, item)
+            if (installed != null) {
+                layout.refreshAssets()
+                layout.log("Imported ${item.displayName} from the starter library to $installed")
+                layout.setStatus("Imported ${item.displayName}")
+                if (item.category == com.pix2d.engine.assets.AssetLibrary.Item.Category.SPRITE &&
+                    selectedEntityId > 0
+                ) {
+                    showSpritePicker { path -> applySpriteToSelection(path) }
+                }
+            } else {
+                layout.statusBar.setError("Could not import ${item.displayName}")
+            }
+        }
         layout.assets.onAssetUse = { asset ->
             when (asset.type) {
                 ProjectAsset.AssetType.PREFAB -> instantiatePrefabAsset(asset)
