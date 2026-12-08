@@ -71,12 +71,10 @@ class ProjectFlowTest {
         project!!
         created.add(project.root)
 
-        assertEquals(
-            "creation was not degraded " +
-                "(files=${project.root.walkTopDown().filter { it.isFile }" +
-                ".map { it.relativeTo(project.root).path }.toList()})",
-            null, project.lastError
-        )
+        // Computed outside the message: a lambda inside a string template does not compile.
+        val wrote = project.root.walkTopDown().filter { it.isFile }
+            .map { it.relativeTo(project.root).path }.toList()
+        assertEquals("creation was not degraded (wrote $wrote)", null, project.lastError)
         assertTrue("settings file written", File(project.root, "ProjectSettings.json").isFile)
         assertTrue("start scene exists", File(project.root, project.settings.startScene).isFile)
         assertTrue(
